@@ -14,6 +14,7 @@ API = f"http://127.0.0.1:{PORT}"
 DEVICE = "mps" if sys.platform == "darwin" else "cuda"  # SAM2; ComfyUI picks its own device
 FPS = 16  # Wan native frame rate; both loaders force it
 RES = {"480p": 832 * 480, "720p": 1280 * 720}  # working-size pixel budget; aspect ratio is kept
+SHARPEN = True  # see composite()
 MAX_OUT = 1920  # results keep the original resolution up to this long side
 SAM = {"base": "sam2.1_hiera_base_plus.safetensors", "large": "sam2.1_hiera_large.safetensors"}
 # Speed modes per model size: distill LoRA (Apache-2.0) + settings it was tuned for. One pass per step (cfg 1).
@@ -140,10 +141,13 @@ def composite(video, start, gen, mask, out):
     p = probe(video)
     ow, oh = out_size(p["w"], p["h"])
     fps = min(round(p["fps"], 3) or FPS, 60)
-    dur = f"{probe(gen)['duration']:.4f}"  # what was actually generated (a clip near the end of the video can be shorter)
+    g = probe(gen)
+    dur = f"{g['duration']:.4f}"  # what was actually generated (a clip near the end of the video can be shorter)
+    k = ow / g["w"]  # upscale factor; the new pixels get a light sharpen so they match the crisp original around them
+    sharp = f",unsharp=5:5:{min(1.0, 0.45 * (k - 1)):.2f}" if k > 1.3 and SHARPEN else ""
     up = lambda mode: f",minterpolate=fps={fps}:{mode}" if fps > FPS + 0.5 else ""
     graph = (f"[0:v]fps={fps},scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=lanczos,crop={ow}:{oh},setsar=1,format=gbrp[b];"
-             f"[1:v]scale={ow}:{oh}:flags=lanczos{up('mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1')},setsar=1,format=gbrp[g];"
+             f"[1:v]scale={ow}:{oh}:flags=lanczos{sharp}{up('mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1')},setsar=1,format=gbrp[g];"
              f"[2:v]scale={ow}:{oh}:flags=bilinear{up('mi_mode=blend')},setsar=1,format=gbrp[m];"
              "[b][g][m]maskedmerge,format=yuv420p[v]")
     r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.4f}", "-t", dur, "-i", str(video), "-i", str(gen), "-i", str(mask),
@@ -159,7 +163,8 @@ def finish(video, start, outputs):
     n = max([int(m.group(1)) for f in d.glob("result_*.mp4") if (m := re.match(r"result_(\d+)", f.name))] + [0]) + 1
     res = composite(video, start, outputs["gen"], outputs["mask"], d / f"result_{n:05d}.mp4")
     mark(res)
-    for k in ("gen", "mask"): pathlib.Path(outputs[k]).unlink(missing_ok=True)
+    for k in ("gen", "mask"):
+        for f in (pathlib.Path(outputs[k]), pathlib.Path(outputs[k]).with_suffix(".png")): f.unlink(missing_ok=True)
     return {"result": str(res), "mask_check": outputs.get("mask_check")}
 
 

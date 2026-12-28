@@ -76,8 +76,12 @@ Measured on an M5 with 24 GB, 2-second clip at 480p, small model:
 
 | Mode | Steps | Time |
 |---|---|---|
-| Fast (rCM, default) | 4 | about 3–4 minutes |
-| Best quality | 20 | about 20–25 minutes |
+| Fast (rCM, default) | 4 | about 4 minutes |
+| Best quality | 20 | about 30 minutes |
+
+Times above were measured with a virtual machine using 8 GB at the same time; with free memory they are shorter.
+In side-by-side tests Fast was as sharp as Best quality on simple objects; use Best quality for complex
+shapes or fast motion. A 10-second clip takes about three times as long as a 5-second one.
 
 The Large (14B) model gives better results on complex objects but needs ~20 GB of free memory (close virtual machines
 and big apps first) and is several times slower. The **System** tab shows memory use and can free memory.

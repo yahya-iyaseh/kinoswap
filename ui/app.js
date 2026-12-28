@@ -216,6 +216,7 @@ async function select() {
   $("#stageHint").textContent = S.points.length ? "Tap again to add, ⌥-tap or Exclude to remove" : "Tap the object you want to replace";
   if (!S.points.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
   const id = ++S.maskReq;
+  $("#selText").textContent = S.running ? "Selecting after the current swap…" : "Selecting…";
   $("#selSpin").classList.remove("hidden");
   try {
     const r = await call("/api/select", { frame: S.frame.path, points: S.points, sam: $("#samLarge").checked ? "large" : "base" });
@@ -517,8 +518,8 @@ async function loadLibrary() {
   const { items } = await call("/api/library");
   $("#libEmpty").classList.toggle("hidden", items.length > 0);
   $("#libGrid").innerHTML = items.map(it => `
-    <div class="tile" data-path="${it.path}">
-      <div class="thumb" data-url="${it.url}">${it.thumb ? `<img src="${it.thumb}" alt="">` : `<div class="none"><svg class="ic lg"><use href="#i-film"/></svg>No preview</div>`}<video muted loop playsinline preload="none"></video>
+    <div class="tile" data-path="${esc(it.path)}">
+      <div class="thumb" data-url="${esc(it.url)}">${it.thumb ? `<img src="${it.thumb}" alt="">` : `<div class="none"><svg class="ic lg"><use href="#i-film"/></svg>No preview</div>`}<video muted loop playsinline preload="none"></video>
         ${it.duration ? `<span class="dur">${clock(Math.max(1, Math.round(it.duration)))}</span>` : ""}</div>
       ${it.prompt ? `<div class="title" title="${esc(it.prompt)}">${esc(it.prompt)}</div>` : ""}
       <div class="cap"><span>${new Date(it.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
