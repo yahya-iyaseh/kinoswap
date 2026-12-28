@@ -622,7 +622,7 @@ async function loadSystem() {
   $("#memText").textContent = `${m.total} GB total${used != null ? ` · ${used}% in use` : ""}${m.swap_gb ? ` · ${m.swap_gb} GB swapped to disk` : ""}`;
   const warn = [m.vm && "A virtual machine is holding memory. Close it before using the large 14B model.", m.swap_gb > 6 && "Heavy swapping slows swaps down a lot. Free memory, close apps, or use the small model."].filter(Boolean);
   $("#memWarn").textContent = warn.join(" "); $("#memWarn").classList.toggle("hidden", !warn.length);
-  $("#topList").innerHTML = m.top.map(t => `<tr><td>${t.name}</td><td>${t.mem}</td></tr>`).join("");
+  $("#topList").innerHTML = m.top.map(t => `<tr><td>${esc(t.name)}</td><td>${t.mem}</td></tr>`).join("");
   $("#engText").textContent = r.engine ? "Running." : "Not running. Press Restart engine.";
   if ($("#view-system").classList.contains("active")) setTimeout(loadSystem, 5000);
 }
@@ -667,7 +667,7 @@ async function localModels(id) {
   try {
     const { models } = await call("/api/ai/models", { provider: id, url: $("#aiUrl").value.trim() || null });
     if ($("#assistant").dataset.provider !== id) return;
-    $("#aiModels").innerHTML = models.map(m => `<option value="${m}">`).join("");
+    $("#aiModels").innerHTML = models.map(m => `<option value="${esc(m)}">`).join("");
     if ((id === "ollama" || id === "custom") && models.length && !models.includes($("#aiModel").value)) $("#aiModel").value = models.find(m => /vl|vision|llava|gemma3|qwen2\.5vl|minicpm/i.test(m)) || models[0];
     if (!models.length && id === "ollama") $("#aiStatus").textContent = "No models in Ollama yet. In Terminal: ollama pull qwen3-vl";
   } catch { }
@@ -729,6 +729,7 @@ $("#askForm").onsubmit = e => {
   if (!S.frame) return toast("Add a video first, then ask.");
   busy($("#askForm button"), async () => {
     const r = await call("/api/ai/ask", { frame: S.frame.path, text, image: S.ref ? (S.cut ? S.cut.path : S.ref.path) : null });
+    if ((r.remove ? "remove" : "replace") !== (S.task || "replace")) $(`#taskSeg [data-task=${r.remove ? "remove" : "replace"}]`).click();
     if (r.prompt) { $("#prompt").value = r.prompt; }
     if (r.points?.length) { S.points = r.points.map(([x, y]) => [x, y, true]); select(); }
     $("#askNote").textContent = r.note || "Done. Check the selection on the frame.";
@@ -742,7 +743,7 @@ async function aiCheck(auto) {
     const r = await call("/api/ai/check", { result: S.result.result, image: S.lastArgs?.image || null, prompt: S.lastArgs?.prompt || "", before: S.result.before || null });
     const v = $("#verdict"); v.classList.remove("hidden");
     const sc = $("#vScore"); sc.textContent = `${r.score}/10`; sc.className = "score " + (r.score >= 7 ? "good" : r.score >= 5 ? "mid" : "bad");
-    $("#vSummary").textContent = r.summary; $("#vIssues").innerHTML = (r.issues || []).map(i => `<li>${i}</li>`).join("");
+    $("#vSummary").textContent = r.summary; $("#vIssues").innerHTML = (r.issues || []).map(i => `<li>${esc(i)}</li>`).join("");
     const canFix = S.lastArgs && r.fixes && Object.keys(r.fixes).length;
     $("#vApply").classList.toggle("hidden", !canFix);
     $("#vApply").onclick = () => { applySettings(r.fixes); editMode(); go({ ...args() }); };
