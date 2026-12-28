@@ -215,7 +215,7 @@ SETTINGS_HELP = """Settings you can change:
 - feather (0-24): softness of the blend edge.
 - strength (0.5-1.5): how strongly the reference image guides the result.
 - steps (0 = automatic, else 4-40): more steps = slower but more detail.
-- frames (17, 33, 49 or 81 at 16 fps): clip length.
+- frames (17, 33, 49, 81 or 161 at 16 fps): clip length. 161 (10 s) takes about 3x as long as 81.
 - fast (true/false): fast mode uses a distilled speed-up; false = best quality, about 3x slower.
 - res ("480p" or "720p").
 - seed_change (true/false): try a different random seed."""
@@ -231,7 +231,7 @@ def suggest(frame, points, prompt, duration):
     return dict(settings=_clamp(r), why=why)
 
 def _clamp(s):
-    rng = dict(grow=(0, 48), feather=(0, 24), strength=(.5, 1.5), steps=(0, 40), frames=(17, 81))
+    rng = dict(grow=(0, 48), feather=(0, 24), strength=(.5, 1.5), steps=(0, 40), frames=(17, 161))
     out = {}
     for k, v in s.items():
         if k in rng and isinstance(v, (int, float)): out[k] = max(rng[k][0], min(rng[k][1], v))

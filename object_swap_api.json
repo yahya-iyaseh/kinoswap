@@ -15,22 +15,6 @@
    "title": "VHS_LoadVideo"
   }
  },
- "21": {
-  "class_type": "VHS_LoadVideo",
-  "inputs": {
-   "video": "swap_in.mp4",
-   "custom_width": 1920,
-   "custom_height": 1080,
-   "force_rate": 16,
-   "frame_load_cap": 33,
-   "skip_first_frames": 0,
-   "select_every_nth": 1,
-   "format": "None"
-  },
-  "_meta": {
-   "title": "VHS_LoadVideo"
-  }
- },
  "2": {
   "class_type": "LoadImage",
   "inputs": {
@@ -311,22 +295,6 @@
    "title": "VAEDecode"
   }
  },
- "22": {
-  "class_type": "ImageScale",
-  "inputs": {
-   "image": [
-    "18",
-    0
-   ],
-   "upscale_method": "lanczos",
-   "width": 1920,
-   "height": 1080,
-   "crop": "disabled"
-  },
-  "_meta": {
-   "title": "ImageScale"
-  }
- },
  "23": {
   "class_type": "GrowMaskWithBlur",
   "inputs": {
@@ -358,75 +326,41 @@
    "title": "MaskToImage"
   }
  },
- "25": {
-  "class_type": "ImageScale",
-  "inputs": {
-   "image": [
-    "24",
-    0
-   ],
-   "upscale_method": "bilinear",
-   "width": 1920,
-   "height": 1080,
-   "crop": "disabled"
-  },
-  "_meta": {
-   "title": "ImageScale"
-  }
- },
- "26": {
-  "class_type": "ImageToMask",
-  "inputs": {
-   "image": [
-    "25",
-    0
-   ],
-   "channel": "red"
-  },
-  "_meta": {
-   "title": "ImageToMask"
-  }
- },
- "27": {
-  "class_type": "ImageCompositeMasked",
-  "inputs": {
-   "destination": [
-    "21",
-    0
-   ],
-   "source": [
-    "22",
-    0
-   ],
-   "x": 0,
-   "y": 0,
-   "resize_source": false,
-   "mask": [
-    "26",
-    0
-   ]
-  },
-  "_meta": {
-   "title": "ImageCompositeMasked"
-  }
- },
  "19": {
   "class_type": "VHS_VideoCombine",
   "inputs": {
    "images": [
-    "27",
+    "18",
     0
-   ],
-   "audio": [
-    "21",
-    2
    ],
    "frame_rate": 16,
    "loop_count": 0,
-   "filename_prefix": "swap/result",
+   "filename_prefix": "swap/tmp_gen",
    "format": "video/h264-mp4",
    "pix_fmt": "yuv420p",
-   "crf": 17,
+   "crf": 8,
+   "save_metadata": false,
+   "trim_to_audio": false,
+   "pingpong": false,
+   "save_output": true
+  },
+  "_meta": {
+   "title": "VHS_VideoCombine"
+  }
+ },
+ "28": {
+  "class_type": "VHS_VideoCombine",
+  "inputs": {
+   "images": [
+    "24",
+    0
+   ],
+   "frame_rate": 16,
+   "loop_count": 0,
+   "filename_prefix": "swap/tmp_mask",
+   "format": "video/h264-mp4",
+   "pix_fmt": "yuv420p",
+   "crf": 8,
    "save_metadata": false,
    "trim_to_audio": false,
    "pingpong": false,

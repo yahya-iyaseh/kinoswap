@@ -46,9 +46,10 @@ On first start you'll be asked to accept responsibility for how you use the tool
 
 ## How to use
 
-1. **Drop a video** on the window. Drag along the filmstrip to choose which part to edit (1, 2, 3 or 5 seconds).
+1. **Drop a video** on the window. Drag along the filmstrip (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
+   10 s clips are made in overlapping 5 s windows that share your reference, so they take about three times as long.
 2. **Tap the object** you want to replace. It lifts out with a glow, like "lift subject" on a phone. Tap again to add
-   to the selection; hold **⌥** (or switch to **Exclude**) and tap to remove a part. **⌘Z** undoes a tap.
+   to the selection; hold **⌥** (or switch to **Exclude**, key **E**; **S** goes back to Select) and tap to remove a part. **⌘Z** undoes a tap.
 3. Optional: **Preview tracking** shows in a few seconds how the selection follows the object through the clip.
 4. **Add a reference image** of the new object. **Isolate object** removes its background (tap the image to pick a
    different part). **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
@@ -56,8 +57,9 @@ On first start you'll be asked to accept responsibility for how you use the tool
 6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
    (new seed), or **Swap more** to replace a second thing in the result.
 
-The result keeps the **original resolution** (up to 1920 px on the long side) **and sound**. Only the selected area
-is regenerated; every other pixel is copied from your video. Results are in the **Library** tab.
+The result keeps the **original resolution** (up to 1920 px on the long side), **frame rate and sound**. Only the selected
+area is regenerated (the model works at 16 fps; the new object is motion-interpolated up to your video's rate); every
+other pixel is copied from your video. Results are in the **Library** tab.
 
 Tips: raise **Selection margin** if edges of the old object remain; use **Best quality** and the **Large** model for
 complex objects; **Detail: High** works at 720p (slower).

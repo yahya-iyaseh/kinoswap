@@ -22,6 +22,7 @@ FAST = {  # few-step distill LoRAs, best first (rCM 4 steps beat Self-Forcing 6 
              dict(lora="Wan2_1_self_forcing_dmd_1_3B_lora_rank_32_fp16.safetensors", steps=6, cfg=1.0, sampler="lcm", scheduler="simple")],
     "14B": [dict(lora="lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank32_bf16.safetensors", steps=6, cfg=1.0, sampler="lcm", scheduler="simple")]}
 QUALITY = dict(steps=20, cfg=5.0, sampler="uni_pc", scheduler="simple")
+WINDOW, OVERLAP = 81, 24  # clips longer than one window (5 s) are generated in overlapping windows that share the reference
 T5 = ["umt5-xxl-encoder-Q5_K_M.gguf", "umt5-xxl-encoder-Q8_0.gguf"]  # first one installed is used
 
 
@@ -87,19 +88,17 @@ def _put(src, name):
 def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, strength=1.0, res="480p", model=None,
           negative_prompt=None, fast=True, steps=None, cfg=None, sam="base", feather=6, cache=False):
     """Swap workflow. points: (x, y[, include]) in 0..1 of the frame. fast: distill LoRA if installed, else quality settings."""
-    frames = max(5, (int(frames) - 1) // 4 * 4 + 1)  # Wan needs 4n+1 frames
     p = probe(video)
+    frames = min(int(frames), int((p["duration"] - start) * FPS + 1e-6) or int(frames))  # a clip a little short of the length asked
+    frames = max(5, (frames - 1) // 4 * 4 + 1)  # Wan needs 4n+1 frames
     w, h = work_size(p["w"], p["h"], res)
-    ow, oh = out_size(p["w"], p["h"])
     pos, neg = _pts(points, w, h)
     if not pos: raise ValueError("Tap at least once on the object to replace.")
     model = model or (models() or ["wan2.1_vace_1.3B_fp16.safetensors"])[0]
     wf = json.load(open(HERE / "object_swap_api.json"))
     vname = _put(video, "swap_in")
     skip = round(start * FPS)
-    for k, (ww, hh) in (("1", (w, h)), ("21", (ow, oh))):
-        wf[k]["inputs"].update(video=vname, custom_width=ww, custom_height=hh, frame_load_cap=frames, skip_first_frames=skip)
-    if not p["audio"]: wf["19"]["inputs"].pop("audio")
+    wf["1"]["inputs"].update(video=vname, custom_width=w, custom_height=h, frame_load_cap=frames, skip_first_frames=skip)
     wf["2"]["inputs"]["image"] = _put(image, "swap_obj")
     wf["3"]["inputs"].update(coordinates=json.dumps(pos), neg_coordinates=json.dumps(neg), width=w, height=h)
     if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]  # only when present: SAM2 node crashes on an empty list
@@ -107,7 +106,6 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     wf["6"]["inputs"]["expand"] = int(grow)
     wf["23"]["inputs"].update(expand=int(grow) + 4, blur_radius=float(feather))
     wf["7"]["inputs"].update(width=w, height=h)
-    for k in ("22", "25"): wf[k]["inputs"].update(width=ow, height=oh)
     wf["11"]["inputs"]["clip_name"] = next((t for t in T5 if (ROOT / "models/text_encoders" / t).exists()), T5[0])
     wf["12"]["inputs"]["text"] = prompt
     if negative_prompt: wf["13"]["inputs"]["text"] = negative_prompt
@@ -119,6 +117,12 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     if mode is not QUALITY:
         wf["50"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": src, "lora_name": mode["lora"], "strength_model": 1.0}}
         src = ["50", 0]
+    if frames > WINDOW:  # long clip: sliding context windows (built into ComfyUI, VACE-aware); reference latent kept in every window
+        wf["52"] = {"class_type": "WanContextWindowsManual", "inputs": {
+            "model": src, "context_length": WINDOW, "context_overlap": OVERLAP, "context_schedule": "standard_static", "context_stride": 1,
+            "closed_loop": False, "fuse_method": "pyramid", "freenoise": True, "retain_first_frame": True, "split_conds_to_windows": False}}
+        src = ["52", 0]
+        cache = False  # EasyCache isn't window-aware
     if cache:  # EasyCache: skips steps whose output barely changes (quality-mode speedup)
         wf["51"] = {"class_type": "EasyCache", "inputs": {"model": src, "reuse_threshold": 0.2, "start_percent": 0.15, "end_percent": 0.95,
                                                           "verbose": False}}
@@ -127,6 +131,36 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     wf["16"]["inputs"].update(seed=int(seed), steps=int(steps or mode["steps"]), cfg=float(cfg if cfg is not None else mode["cfg"]),
                               sampler_name=mode["sampler"], scheduler=mode["scheduler"])
     return wf
+
+
+def composite(video, start, gen, mask, out):
+    """Blend the generated frames into the original clip: original resolution (capped at MAX_OUT) and frame rate,
+    every pixel outside the soft mask copied from the source, original sound. The object is motion-interpolated
+    from 16 fps up to the source rate, so the background keeps its native smoothness."""
+    p = probe(video)
+    ow, oh = out_size(p["w"], p["h"])
+    fps = min(round(p["fps"], 3) or FPS, 60)
+    dur = f"{probe(gen)['duration']:.4f}"  # what was actually generated (a clip near the end of the video can be shorter)
+    up = lambda mode: f",minterpolate=fps={fps}:{mode}" if fps > FPS + 0.5 else ""
+    graph = (f"[0:v]fps={fps},scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=lanczos,crop={ow}:{oh},setsar=1,format=gbrp[b];"
+             f"[1:v]scale={ow}:{oh}:flags=lanczos{up('mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1')},setsar=1,format=gbrp[g];"
+             f"[2:v]scale={ow}:{oh}:flags=bilinear{up('mi_mode=blend')},setsar=1,format=gbrp[m];"
+             "[b][g][m]maskedmerge,format=yuv420p[v]")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.4f}", "-t", dur, "-i", str(video), "-i", str(gen), "-i", str(mask),
+                        "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-t", dur, "-c:v", "libx264", "-crf", "16", "-preset", "medium",
+                        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], capture_output=True, text=True)
+    if r.returncode: raise RuntimeError("Couldn't build the final video: " + r.stderr.strip()[-300:])
+    return out
+
+
+def finish(video, start, outputs):
+    """Turn an engine run into the saved result: composite, mark as AI-generated, tidy temporary files."""
+    d = ROOT / "output" / "swap"
+    n = max([int(m.group(1)) for f in d.glob("result_*.mp4") if (m := re.match(r"result_(\d+)", f.name))] + [0]) + 1
+    res = composite(video, start, outputs["gen"], outputs["mask"], d / f"result_{n:05d}.mp4")
+    mark(res)
+    for k in ("gen", "mask"): pathlib.Path(outputs[k]).unlink(missing_ok=True)
+    return {"result": str(res), "mask_check": outputs.get("mask_check")}
 
 
 def fast_mode(model):
@@ -304,7 +338,7 @@ def progress():
 
 
 def run(wf, poll=5):
-    """Queue the workflow; yields elapsed seconds while running, then returns {result, mask_check} paths."""
+    """Queue the workflow; yields elapsed seconds while running, then returns output paths {gen, mask, mask_check, images}."""
     req = urllib.request.Request(API + "/prompt", json.dumps({"prompt": wf}).encode(), {"Content-Type": "application/json"})
     try: pid = json.load(urllib.request.urlopen(req))["prompt_id"]
     except urllib.error.HTTPError as e: raise RuntimeError(e.read().decode())
@@ -318,8 +352,9 @@ def run(wf, poll=5):
             out = {"images": [str(ROOT / i["type"] / i["subfolder"] / i["filename"]) for o in h["outputs"].values() for i in o.get("images", [])]}
             for o in h["outputs"].values():
                 for g in o.get("gifs", []):
-                    out["mask_check" if "mask_check" in g["filename"] else "result"] = str(ROOT / "output" / g["subfolder"] / g["filename"])
-            if "result" in out: mark(out["result"])
+                    f = g["filename"]
+                    key = "mask_check" if "mask_check" in f else "mask" if "tmp_mask" in f else "gen" if "tmp_gen" in f else "result"
+                    out[key] = str(ROOT / "output" / g["subfolder"] / f)
             return out
         yield time.time() - t0
         time.sleep(poll)
@@ -344,6 +379,7 @@ if __name__ == "__main__":
     try:
         while True: print(f"\r{next(gen):.0f}s  {progress()}      ", end="", flush=True)
     except StopIteration as done:
-        print(f"\n{time.time() - t0:.0f}s total\n" + json.dumps(done.value, indent=1))
+        out = finish(a.video, a.start, done.value)
+        print(f"\n{time.time() - t0:.0f}s total\n" + json.dumps(out, indent=1))
     except RuntimeError as e:
         sys.exit(f"\n{e}")

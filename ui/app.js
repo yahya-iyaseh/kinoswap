@@ -20,10 +20,13 @@ async function upload(file) {
 function toast(msg, err = false, ms = 4200) {
   const t = document.createElement("div");
   t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
+  if (err) t.prepend(Object.assign(document.createElement("b"), { textContent: "Couldn't do that. " }));
+  t.setAttribute("role", err ? "alert" : "status");
   $("#toasts").append(t); setTimeout(() => t.remove(), err ? ms + 3000 : ms);
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const gb = b => (b / 1e9).toFixed(b < 1e9 ? 2 : 1) + " GB";
 
@@ -36,7 +39,7 @@ const segLen = () => S.frames / FPS;
 
 // ---------- tabs ----------
 function show(view) {
-  $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.view === view));
+  $$(".tab").forEach(t => { t.classList.toggle("active", t.dataset.view === view); t.toggleAttribute("aria-current", t.dataset.view === view); if (t.dataset.view === view) t.setAttribute("aria-current", "page"); });
   $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
   if (view === "library") loadLibrary();
   if (view === "models") loadModels();
@@ -89,10 +92,11 @@ async function setVideo(v) {
   editMode();
   video.src = v.url;
   $("#clipMeta").textContent = `${v.w}×${v.h} · ${v.duration.toFixed(1)} s${v.audio ? " · sound" : ""}`;
-  // longest clip that fits
+  // longest clip that fits (a little short is fine: the server trims to what's there)
   const maxF = Math.floor(v.duration * FPS);
-  $$("#lenSeg button").forEach(b => b.disabled = +b.dataset.f > Math.max(17, maxF));
-  if (S.frames > maxF) pickLen([17, 33, 49, 81].filter(f => f <= Math.max(17, maxF)).pop());
+  $$("#lenSeg button").forEach(b => { b.disabled = +b.dataset.f > Math.max(17, maxF + 4); b.title = b.disabled ? `This video is only ${v.duration.toFixed(1)} s long` : b.dataset.tip || ""; });
+  $$("#modeSeg button").forEach(b => b.disabled = false);
+  if (S.frames > maxF + 4) pickLen([17, 33, 49, 81, 161].filter(f => f <= Math.max(17, maxF + 4)).pop());
   await new Promise(r => { if (video.readyState >= 1) r(); else video.onloadedmetadata = r; });
   video.currentTime = 0;
   layoutOverlay(); drawTrack(); loadStrip(); await grabFrame();
@@ -239,7 +243,7 @@ function closeTrack() {
 $("#closeTrack").onclick = closeTrack;
 $("#clearBtn").onclick = () => { S.points = []; select(); };
 $$("#modeSeg button").forEach(b => b.onclick = () => {
-  S.mode = b.dataset.mode; $$("#modeSeg button").forEach(x => x.classList.toggle("active", x === b)); overlay.classList.toggle("remove", S.mode === "remove");
+  S.mode = b.dataset.mode; pressed("modeSeg", b); overlay.classList.toggle("remove", S.mode === "remove");
 });
 
 // ---------- timeline ----------
@@ -249,6 +253,7 @@ function drawTrack() {
   const d = S.video.duration, L = Math.min(segLen(), d);
   $("#segRange").style.left = (S.start / d * 100) + "%";
   $("#segRange").style.width = (L / d * 100) + "%";
+  track.setAttribute("aria-valuenow", S.start.toFixed(1)); track.setAttribute("aria-valuetext", `Starts at ${S.start.toFixed(1)} s`);
   $("#playhead").style.left = (video.currentTime / d * 100) + "%";
   $("#timeText").textContent = fmtTime(video.currentTime);
 }
@@ -260,6 +265,15 @@ function scrubTo(e) {
 }
 track.addEventListener("pointerdown", e => { if (!S.video || S.running) return; scrubbing = true; track.setPointerCapture(e.pointerId); S.mask = null; draw(); scrubTo(e); });
 track.addEventListener("pointermove", e => scrubbing && scrubTo(e));
+let keyT;
+track.addEventListener("keydown", e => {
+  if (!S.video || S.running) return;
+  const d = { ArrowLeft: -1 / FPS * 4, ArrowRight: 1 / FPS * 4, Home: -1e9, End: 1e9 }[e.key]; if (d === undefined) return;
+  e.preventDefault(); S.mask = null;
+  S.start = Math.max(0, Math.min(S.video.duration - Math.min(segLen(), S.video.duration), S.start + d));
+  S.start = Math.round(S.start * FPS) / FPS; video.pause(); video.currentTime = S.start; drawTrack();
+  clearTimeout(keyT); keyT = setTimeout(() => { grabFrame(); estimate(); }, 350);
+});
 track.addEventListener("pointerup", () => { if (!scrubbing) return; scrubbing = false; grabFrame(); estimate(); });
 video.addEventListener("timeupdate", drawTrack);
 video.addEventListener("seeked", () => { drawTrack(); draw(); });
@@ -284,6 +298,10 @@ document.addEventListener("keydown", e => {
   if (e.target.matches("input, textarea, select")) return;
   if (e.code === "Space" && $("#view-create").classList.contains("active")) { e.preventDefault(); S.result ? toggleCompare() : togglePlay(); }
   if ((e.metaKey || e.ctrlKey) && e.key === "z" && S.points.length && !S.result) { e.preventDefault(); S.points.pop(); select(); }
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && S.video && !S.result && $("#view-create").classList.contains("active")) {
+    if (e.key === "s") $("#modeSeg [data-mode=add]").click();
+    if (e.key === "e") $("#modeSeg [data-mode=remove]").click();
+  }
 });
 
 // ---------- reference ----------
@@ -339,8 +357,9 @@ $("#isolate").onchange = e => {
 };
 
 // ---------- settings ----------
-function segPick(id, attr, fn) { $$(`#${id} button`).forEach(b => b.onclick = () => { $$(`#${id} button`).forEach(x => x.classList.toggle("active", x === b)); fn(b.dataset[attr]); estimate(); updateGo(); }); }
-function pickLen(f) { S.frames = +f; $$("#lenSeg button").forEach(b => b.classList.toggle("active", +b.dataset.f === S.frames)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); drawTrack(); } }
+function pressed(group, b) { $$(`#${group} button`).forEach(x => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", x === b); }); }
+function segPick(id, attr, fn) { $$(`#${id} button`).forEach(b => b.onclick = () => { pressed(id, b); fn(b.dataset[attr]); estimate(); updateGo(); }); }
+function pickLen(f) { S.frames = +f; pressed("lenSeg", $(`#lenSeg button[data-f="${S.frames}"]`)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); drawTrack(); } }
 segPick("lenSeg", "f", pickLen);
 segPick("speedSeg", "fast", v => S.fast = v === "1");
 segPick("resSeg", "res", v => { S.res = v; if (S.video) { S.mask = null; grabFrame(); } });
@@ -421,13 +440,15 @@ async function poll() {
     if (L.phase === "Tracking the object") { phase = "track"; frac = .06 + .1 * L.step / L.steps; text = `Tracking the object · frame ${L.step} of ${L.steps}`; }
     if (L.phase === "Generating") { phase = "gen"; frac = .16 + .8 * L.step / L.steps; text = `Generating · step ${L.step} of ${L.steps}`; }
     if (L.phase === "Generating" && L.step === L.steps) { phase = "fin"; frac = .97; text = "Finishing · blending into the original"; }
+    if (L.phase === "Finishing") { phase = "fin"; frac = .985; text = "Finishing · blending into the original video"; }
     setRoute(phase, frac); $("#progText").textContent = text;
     const left = L.phase === "Generating" && L.left != null ? L.left + 15 : Math.max(0, est - el);
     $("#progTime").textContent = `${clock(el)}${left ? " · ~" + fmtDur(left) + " left" : ""}`;
     setEngine("busy", "Swapping…");
     setTimeout(poll, 1000); return;
   }
-  S.running = false; $("#progress").classList.add("hidden"); $("#goBar").classList.remove("hidden"); refreshState();
+  S.running = false; $("#progress").classList.add("hidden"); refreshState();
+  if (j.state !== "done") $("#goBar").classList.remove("hidden");
   if (j.state === "done") { showResult(j); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked) aiCheck(true); }
   else if (j.state === "error") toast(j.error, true, 8000);
   else if (j.note) toast(j.note);
@@ -441,7 +462,7 @@ function notify(msg) {
 // ---------- result / compare ----------
 const before = $("#before"), after = $("#after");
 function showResult(j) {
-  closeTrack(); S.result = j; video.pause(); draw();
+  closeTrack(); S.result = j; $("#goBar").classList.add("hidden"); video.pause(); draw();
   $("#editTools").classList.add("hidden"); $("#resultTools").classList.remove("hidden"); $("#timeline").classList.add("hidden");
   $("#compare").classList.remove("hidden"); $("#stageHint").classList.add("hidden");
   $("#markedBadge").hidden = !j.marked;
@@ -451,7 +472,7 @@ function showResult(j) {
   after.muted = false; after.play().catch(() => { after.muted = true; after.play(); }); if (j.before_url) before.play();
 }
 function setView(v) {
-  $$("#viewSeg button").forEach(b => b.classList.toggle("active", b.dataset.show === v));
+  pressed("viewSeg", $(`#viewSeg [data-show=${v}]`));
   $("#viewSeg [data-show=compare]").disabled = !S.result?.before_url;
   $("#viewSeg [data-show=mask]").disabled = !S.result?.mask_url;
   const cmp = v === "compare";
@@ -480,6 +501,7 @@ function editMode() {
   S.result = null; after.pause(); before.pause();
   $("#editTools").classList.remove("hidden"); $("#resultTools").classList.add("hidden"); $("#timeline").classList.toggle("hidden", !S.video);
   $("#compare").classList.add("hidden"); $("#stageHint").classList.remove("hidden"); $("#verdict").classList.add("hidden");
+  if (!S.running) $("#goBar").classList.remove("hidden");
   draw(); updateGo();
 }
 $("#editBtn").onclick = editMode;
@@ -496,7 +518,9 @@ async function loadLibrary() {
   $("#libEmpty").classList.toggle("hidden", items.length > 0);
   $("#libGrid").innerHTML = items.map(it => `
     <div class="tile" data-path="${it.path}">
-      <div class="thumb" data-url="${it.url}">${it.thumb ? `<img src="${it.thumb}" alt="">` : ""}<video muted loop playsinline preload="none"></video></div>
+      <div class="thumb" data-url="${it.url}">${it.thumb ? `<img src="${it.thumb}" alt="">` : `<div class="none"><svg class="ic lg"><use href="#i-film"/></svg>No preview</div>`}<video muted loop playsinline preload="none"></video>
+        ${it.duration ? `<span class="dur">${clock(Math.max(1, Math.round(it.duration)))}</span>` : ""}</div>
+      ${it.prompt ? `<div class="title" title="${esc(it.prompt)}">${esc(it.prompt)}</div>` : ""}
       <div class="cap"><span>${new Date(it.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
         <button class="icon-btn" data-act="use" title="Swap something in this video" aria-label="Use as input"><svg class="ic"><use href="#i-chain"/></svg></button>
         <button class="icon-btn" data-act="reveal" title="Show in Finder" aria-label="Show in Finder"><svg class="ic"><use href="#i-folder"/></svg></button>
@@ -506,7 +530,7 @@ async function loadLibrary() {
     const v = $("video", t);
     t.onmouseenter = () => { if (!v.src) v.src = t.dataset.url; v.play().catch(() => { }); };
     t.onmouseleave = () => v.pause();
-    t.onclick = () => openResult(t.closest(".tile").dataset.path, t.dataset.url);
+    t.onclick = () => openResult(items.find(i => i.path === t.closest(".tile").dataset.path));
   });
   $$("#libGrid [data-act]").forEach(b => b.onclick = async e => {
     e.stopPropagation(); const path = b.closest(".tile").dataset.path;
@@ -516,11 +540,11 @@ async function loadLibrary() {
     await call("/api/library/delete", { name: path.split("/").pop() }); toast("Moved to Trash"); loadLibrary();
   });
 }
-function openResult(path, url) {
+function openResult(it) {
   show("create");
   S.lastArgs = null;
   if (!S.video) { $("#videoDrop").classList.add("hidden"); $("#viewport").classList.remove("hidden"); }
-  showResult({ result: path, result_url: url, marked: true });
+  showResult({ result: it.path, result_url: it.url, mask_url: it.mask_url, before: it.before, before_url: it.before_url, marked: true });
 }
 $("#openResults").onclick = () => call("/api/open_folder", { which: "results" });
 
@@ -620,7 +644,7 @@ function pickProvider(id, initial = false) {
   $("#aiKey").value = ""; $("#aiKey").placeholder = initial && S.ai.provider === id && S.ai.has_key ? "Saved in your Keychain" : "Paste your API key";
   $("#aiStatus").textContent = S.ai.enabled && S.ai.provider === id ? `Connected · ${S.ai.vision ? "sees images" : "text only"}` : "";
   $("#assistant").dataset.provider = id;
-  if (id === "ollama" || id === "custom") localModels(id);
+  if (id === "ollama" || id === "custom" || (S.ai?.enabled && S.ai.provider === id && S.ai.has_key)) localModels(id);
 }
 async function localModels(id) {
   // what the local server actually has; Ollama with nothing installed gets a hint instead of a dead default
@@ -628,19 +652,19 @@ async function localModels(id) {
     const { models } = await call("/api/ai/models", { provider: id, url: $("#aiUrl").value.trim() || null });
     if ($("#assistant").dataset.provider !== id) return;
     $("#aiModels").innerHTML = models.map(m => `<option value="${m}">`).join("");
-    if (models.length && !models.includes($("#aiModel").value)) $("#aiModel").value = models.find(m => /vl|vision|llava|gemma3|qwen2\.5vl|minicpm/i.test(m)) || models[0];
+    if ((id === "ollama" || id === "custom") && models.length && !models.includes($("#aiModel").value)) $("#aiModel").value = models.find(m => /vl|vision|llava|gemma3|qwen2\.5vl|minicpm/i.test(m)) || models[0];
     if (!models.length && id === "ollama") $("#aiStatus").textContent = "No models in Ollama yet. In Terminal: ollama pull qwen3-vl";
   } catch { }
 }
 $("#aiUrl").addEventListener("change", () => { const id = $("#assistant").dataset.provider; if (id === "ollama" || id === "custom") localModels(id); });
 $("#aiSave").onclick = async () => {
   const id = $("#assistant").dataset.provider;
-  $("#aiStatus").textContent = "Testing…"; $("#aiSave").disabled = true;
+  $("#aiStatus").textContent = "Testing…"; $("#aiStatus").classList.remove("warn"); $("#aiSave").disabled = true;
   try {
     const r = await call("/api/ai/config", { provider: id, model: $("#aiModel").value.trim(), key: $("#aiKey").value.trim() || null, url: $("#aiUrl").value.trim() || null });
     $("#aiKey").value = ""; S.ai = r.ai; setAi(r.ai); pickProvider(id, true);
     toast(`Assistant connected: ${r.reply}`);
-  } catch (e) { $("#aiStatus").textContent = ""; toast(e.message, true, 9000); }
+  } catch (e) { $("#aiStatus").textContent = e.message; $("#aiStatus").classList.add("warn"); }
   finally { $("#aiSave").disabled = false; }
 };
 $("#aiOff").onclick = async () => { const r = await call("/api/ai/config", { provider: null }); setAi(r.ai); pickProvider($("#assistant").dataset.provider); toast("Assistant turned off"); };
@@ -676,7 +700,7 @@ $("#suggestBtn").onclick = () => {
 function applySettings(s = {}) {
   const set = (id, v) => { if (v == null) return; const el = $("#" + id); el.value = v; el.dispatchEvent(new Event("input")); };
   set("grow", s.grow); set("feather", s.feather); set("strength", s.strength); set("steps", s.steps);
-  if (s.frames) $(`#lenSeg button[data-f="${[17, 33, 49, 81].reduce((a, b) => Math.abs(b - s.frames) < Math.abs(a - s.frames) ? b : a)}"]`)?.click();
+  if (s.frames) $(`#lenSeg button[data-f="${[17, 33, 49, 81, 161].reduce((a, b) => Math.abs(b - s.frames) < Math.abs(a - s.frames) ? b : a)}"]`)?.click();
   if (s.fast != null) $(`#speedSeg button[data-fast="${s.fast ? 1 : 0}"]`).click();
   if (s.res) $(`#resSeg button[data-res="${s.res}"]`)?.click();
   if (s.seed_change) $("#dice").click();

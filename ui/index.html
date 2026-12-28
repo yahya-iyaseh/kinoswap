@@ -37,7 +37,7 @@
 <header class="top">
   <div class="brand"><img src="/ui/icon.svg" alt="" width="22" height="22"><span>Video Swap</span></div>
   <nav class="tabs" aria-label="Sections">
-    <button class="tab active" data-view="create">Create</button>
+    <button class="tab active" data-view="create" aria-current="page">Create</button>
     <button class="tab" data-view="library">Library</button>
     <button class="tab" data-view="models">Models</button>
     <button class="tab" data-view="system">System</button>
@@ -51,15 +51,15 @@
     <div class="stage-col">
       <div class="tools" id="editTools">
         <div class="seg" id="modeSeg" role="group" aria-label="Tap mode">
-          <button class="active" data-mode="add" title="Tap to add to the selection"><svg class="ic"><use href="#i-plus"/></svg>Select</button>
-          <button data-mode="remove" title="Tap to remove from the selection (or hold ⌥ while tapping)"><svg class="ic"><use href="#i-minus"/></svg>Exclude</button>
+          <button class="active" data-mode="add" aria-pressed="true" disabled title="Tap to add to the selection (S)"><svg class="ic"><use href="#i-plus"/></svg>Select</button>
+          <button data-mode="remove" aria-pressed="false" disabled title="Tap to remove from the selection (E, or hold ⌥ while tapping)"><svg class="ic"><use href="#i-minus"/></svg>Exclude</button>
         </div>
-        <button class="btn plain" id="undoBtn" title="Undo last tap (⌘Z)" disabled><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
-        <button class="btn plain" id="clearBtn" disabled><svg class="ic"><use href="#i-clear"/></svg>Clear</button>
-        <button class="btn plain" id="trackBtn" disabled title="See how the selection follows the object through the clip (takes seconds)"><svg class="ic"><use href="#i-play"/></svg>Preview tracking</button>
+        <button class="btn plain" id="undoBtn" title="Undo last tap (⌘Z)" disabled aria-label="Undo"><svg class="ic"><use href="#i-undo"/></svg><span class="lbl">Undo</span></button>
+        <button class="btn plain" id="clearBtn" disabled aria-label="Clear"><svg class="ic"><use href="#i-clear"/></svg><span class="lbl">Clear</span></button>
+        <button class="btn plain" id="trackBtn" disabled title="See how the selection follows the object through the clip (takes seconds)" aria-label="Preview tracking"><svg class="ic"><use href="#i-play"/></svg><span class="lbl">Preview tracking</span></button>
         <span class="grow"></span>
         <span class="meta" id="clipMeta"></span>
-        <button class="btn plain" id="replaceVideo" hidden><svg class="ic"><use href="#i-film"/></svg>Change video</button>
+        <button class="btn plain" id="replaceVideo" hidden aria-label="Change video"><svg class="ic"><use href="#i-film"/></svg><span class="lbl">Change video</span></button>
       </div>
 
       <div class="tools hidden" id="resultTools">
@@ -70,10 +70,10 @@
         </div>
         <span class="badge" id="markedBadge" hidden title="Saved with C2PA Content Credentials that label it as AI-generated"><svg class="ic"><use href="#i-check"/></svg>Marked as AI-generated</span>
         <span class="grow"></span>
-        <button class="btn plain" id="checkBtn" hidden><svg class="ic"><use href="#i-sparkle"/></svg>Check with AI</button>
-        <button class="btn plain" id="againBtn" title="Same settings, new seed"><svg class="ic"><use href="#i-retake"/></svg>Another take</button>
-        <button class="btn plain" id="reuseBtn" title="Swap something else in this result"><svg class="ic"><use href="#i-chain"/></svg>Swap more</button>
-        <button class="btn plain" id="revealBtn"><svg class="ic"><use href="#i-folder"/></svg>Show in Finder</button>
+        <button class="btn plain" id="checkBtn" hidden aria-label="Check with AI"><svg class="ic"><use href="#i-sparkle"/></svg><span class="lbl">Check with AI</span></button>
+        <button class="btn plain" id="againBtn" title="Same settings, new seed" aria-label="Another take"><svg class="ic"><use href="#i-retake"/></svg><span class="lbl">Another take</span></button>
+        <button class="btn plain" id="reuseBtn" title="Swap something else in this result" aria-label="Swap more"><svg class="ic"><use href="#i-chain"/></svg><span class="lbl">Swap more</span></button>
+        <button class="btn plain" id="revealBtn" aria-label="Show in Finder"><svg class="ic"><use href="#i-folder"/></svg><span class="lbl">Show in Finder</span></button>
         <button class="btn accent" id="editBtn">Done</button>
       </div>
 
@@ -112,7 +112,7 @@
 
       <div class="timeline hidden" id="timeline">
         <button class="icon-btn" id="playBtn" title="Play (Space)" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
-        <div class="track" id="track" title="Drag to choose where the swap starts">
+        <div class="track" id="track" tabindex="0" role="slider" aria-label="Where the swap starts" aria-valuemin="0" title="Drag, or use ← → keys, to choose where the swap starts">
           <div class="strip" id="strip"></div>
           <div class="seg-range" id="segRange"></div>
           <div class="playhead" id="playhead"></div>
@@ -144,7 +144,7 @@
             <div class="ref-side">
               <label class="switch"><input type="checkbox" id="isolate"><span class="knob"></span>Isolate object</label>
               <p class="sub" id="isolateHint">Removes the background so only the object guides the swap.</p>
-              <button class="btn plain small" id="refChange">Replace image</button>
+              <button class="btn plain small" id="refChange" style="margin-left:-8px">Replace image</button>
             </div>
           </div>
         </section>
@@ -163,7 +163,7 @@
           <div class="sec-h"><h3>Clip and quality</h3>
             <button class="btn plain small hidden" id="suggestBtn" title="Let the assistant pick settings for this shot"><svg class="ic"><use href="#i-sparkle"/></svg>Suggest</button></div>
           <div class="row"><span class="lbl">Length</span>
-            <div class="seg" id="lenSeg"><button data-f="17">1 s</button><button class="active" data-f="33">2 s</button><button data-f="49">3 s</button><button data-f="81">5 s</button></div></div>
+            <div class="seg" id="lenSeg"><button data-f="17">1 s</button><button class="active" data-f="33">2 s</button><button data-f="49">3 s</button><button data-f="81">5 s</button><button data-f="161" data-tip="Made in overlapping 5 s windows; takes about 3× as long">10 s</button></div></div>
           <div class="row"><span class="lbl">Mode</span>
             <div class="seg" id="speedSeg"><button class="active" data-fast="1">Fast</button><button data-fast="0">Best quality</button></div></div>
           <div class="row"><span class="lbl">Detail</span>
@@ -188,7 +188,7 @@
           <div class="sec-h"><h3>Assistant’s check</h3><span class="score" id="vScore"></span></div>
           <p id="vSummary"></p>
           <ul id="vIssues"></ul>
-          <button class="btn accent wide hidden" id="vApply">Apply fixes and swap again</button>
+          <button class="btn wide hidden" id="vApply">Apply fixes and swap again</button>
         </section>
       </div>
 

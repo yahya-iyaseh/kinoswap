@@ -21,7 +21,7 @@ def engine():
 if (swap.ROOT / ".venv/bin/python").exists():
     port = server.serve()
     threading.Thread(target=engine, daemon=True).start()   # the UI shows "Starting engine…" until it's up
-    win = webview.create_window("Video Swap", f"http://127.0.0.1:{port}", width=1440, height=940, min_size=(1040, 700),
+    win = webview.create_window("Video Swap", f"http://127.0.0.1:{port}", width=1440, height=940, min_size=(1000, 680),
                                 background_color="#0d0d0f")
 else:
     win = webview.create_window("Video Swap", html=MISSING, width=760, height=420)

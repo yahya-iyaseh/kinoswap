@@ -39,11 +39,12 @@ def mine(path):
     return path
 
 
-def before_clip(video, start, frames, out_wh):
-    """The original segment, at the result's size, for the before/after compare."""
+def before_clip(video, start, result):
+    """The original segment matching the result (size, frame rate, length), for the before/after compare."""
     dst = TMP / f"before_{uuid.uuid4().hex[:8]}.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{frames / swap.FPS:.3f}",
-                    "-vf", f"scale={out_wh[0]}:{out_wh[1]}:force_original_aspect_ratio=increase,crop={out_wh[0]}:{out_wh[1]},fps={swap.FPS}",
+    r = swap.probe(result)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{r['duration']:.3f}",
+                    "-vf", f"scale={r['w']}:{r['h']}:force_original_aspect_ratio=increase,crop={r['w']}:{r['h']},fps={r['fps']:.3f}",
                     "-an", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", str(dst)], check=True)
     return dst
 
@@ -85,9 +86,10 @@ def estimate(model, w, h, frames, fast, steps):
     """Seconds for a run: steps × per-step time scaled from the last measurement (or BASE) by tokens^1.3, plus overhead."""
     key = f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"
     ref = speed_table().get(key) or {"per": BASE[key], "tokens": 832 * 480 * 9}
-    tokens = w * h * latent(frames)
-    per = ref["per"] * (tokens / ref["tokens"]) ** 1.3
-    return int(steps * per + 25 + frames * 0.6)
+    lat, win, ov = latent(frames), latent(swap.WINDOW), swap.OVERLAP // 4
+    windows = 1 if lat <= win else -(-(lat - ov) // (win - ov))
+    per = ref["per"] * (w * h * min(lat, win) / ref["tokens"]) ** 1.3
+    return int(steps * per * windows + 25 + frames * 0.6)
 
 
 def record_speed(model, fast, w, h, frames, per):
@@ -148,8 +150,16 @@ def results():
         for ss in ("0.3", "0"):  # very short clips have no frame at 0.3 s
             if not thumb.exists():
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", ss, "-i", str(f), "-vf", "scale=480:-2", "-frames:v", "1", str(thumb)])
+        meta = f.with_suffix(".json")
+        m = json.loads(meta.read_text()) if meta.exists() else {}
+        if "duration" not in m:  # older results: probe once, remember
+            try: m["duration"] = swap.probe(f)["duration"]; meta.write_text(json.dumps(m))
+            except Exception: pass
+        ok = lambda k: m.get(k) and pathlib.Path(m[k]).exists()
         rows.append({"name": f.name, "url": url(f), "path": str(f), "thumb": url(thumb) if thumb.exists() else None,
-                     "time": f.stat().st_mtime, "size": f.stat().st_size})
+                     "time": f.stat().st_mtime, "size": f.stat().st_size, "prompt": m.get("prompt"), "duration": m.get("duration"),
+                     "mask_url": url(m["mask"]) if ok("mask") else None, "before": m["before"] if ok("before") else None,
+                     "before_url": url(m["before"]) if ok("before") else None, "image": m["image"] if ok("image") else None})
     return rows
 
 
@@ -183,12 +193,16 @@ def run_job(a):
                 job["live"] = st
                 if st.get("phase") == "Generating" and st.get("per_step"): last_per = st["per_step"]
         except StopIteration as done:
-            out = done.value
+            job["live"] = {"phase": "Finishing"}
+            out = swap.finish(a["video"], a["start"], done.value)
         record_speed(a["model"], fast, w, h, a["frames"], last_per)
         try:
-            before = before_clip(a["video"], a["start"], a["frames"], swap.out_size(p["w"], p["h"]))
+            before = before_clip(a["video"], a["start"], out["result"])
             job.update(before=str(before), before_url=url(before))
         except Exception: pass
+        meta = {"prompt": a["prompt"], "duration": swap.probe(out["result"])["duration"], "mask": out.get("mask_check"),
+                "before": job.get("before"), "image": a["image"]}
+        pathlib.Path(out["result"]).with_suffix(".json").write_text(json.dumps(meta))
         job.update(state="done", result=out.get("result"), result_url=url(out["result"]),
                    mask_url=url(out["mask_check"]) if out.get("mask_check") else None, marked=swap.is_marked(out["result"]))
     except Exception as e:
@@ -402,6 +416,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/library/delete":
                 p = OUT / pathlib.Path(a["name"]).name
                 trash(p)
+                p.with_suffix(".json").unlink(missing_ok=True)
                 return self.json({"ok": True})
             if u.path == "/api/models/download":
                 keys = [m["key"] for m in mm.CATALOG if m["required"] and not mm.installed(m["key"])] if a.get("key") == "required" else [a["key"]]
