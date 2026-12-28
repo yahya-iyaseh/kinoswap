@@ -100,7 +100,13 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     vname = _put(video, "swap_in")
     skip = round(start * FPS)
     wf["1"]["inputs"].update(video=vname, custom_width=w, custom_height=h, frame_load_cap=frames, skip_first_frames=skip)
-    wf["2"]["inputs"]["image"] = _put(image, "swap_obj")
+    if image: wf["2"]["inputs"]["image"] = _put(image, "swap_obj")
+    else:  # remove: no reference; describe the background instead of an object
+        del wf["2"]; wf["15"]["inputs"].pop("reference_image")
+        grow = int(grow) + 8  # a removed object leaves edges and shadow behind; take a little more
+        prompt = (prompt or "the empty background") + ", nothing in the way, clean empty scene, seamless, natural lighting"
+        wf["13"]["inputs"]["text"] = "object, person, item, thing, " + (negative_prompt or wf["13"]["inputs"]["text"])
+        negative_prompt = None
     wf["3"]["inputs"].update(coordinates=json.dumps(pos), neg_coordinates=json.dumps(neg), width=w, height=h)
     if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]  # only when present: SAM2 node crashes on an empty list
     wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))

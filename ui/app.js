@@ -213,7 +213,7 @@ overlay.addEventListener("pointerdown", e => {
 async function select() {
   $("#undoBtn").disabled = $("#clearBtn").disabled = !S.points.length;
   $("#trackBtn").disabled = !S.points.some(p => p[2]);
-  $("#stageHint").textContent = S.points.length ? "Tap again to add, ⌥-tap or Exclude to remove" : "Tap the object you want to replace";
+  $("#stageHint").textContent = S.points.length ? "Tap again to add, ⌥-tap or Exclude to remove" : `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"}`;
   if (!S.points.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
   const id = ++S.maskReq;
   $("#selText").textContent = S.running ? "Selecting after the current swap…" : "Selecting…";
@@ -393,7 +393,8 @@ function missing() {
   if (!S.state?.engine) return "Waiting for the AI engine to start…";
   if (S.state?.missing?.length) return "Download the essential models first";
   if (!S.video) return "Add a video to begin";
-  if (!S.points.some(p => p[2])) return "Tap the object you want to replace";
+  if (!S.points.some(p => p[2])) return `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"}`;
+  if (S.task === "remove") return "";
   if (!S.ref) return "Add a reference image of the new object";
   if (!$("#prompt").value.trim()) return "Describe the new object";
   return "";
@@ -409,7 +410,7 @@ function updateGo() {
 function args() {
   const steps = +$("#steps").value;
   return {
-    video: S.video.path, image: S.cut ? S.cut.path : S.ref.path, prompt: $("#prompt").value.trim(), points: S.points,
+    video: S.video.path, image: S.task === "remove" ? null : S.cut ? S.cut.path : S.ref.path, prompt: $("#prompt").value.trim(), points: S.points,
     start: S.start, frames: S.frames, res: S.res, model: $("#model").value, fast: S.fast, seed: +$("#seed").value || 0,
     grow: +$("#grow").value, feather: +$("#feather").value, strength: +$("#strength").value, steps: steps || null,
     sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(),
@@ -426,6 +427,20 @@ async function go(a = args()) {
   } catch (e) { toast(e.message, true); }
 }
 $("#goBtn").onclick = () => { S.autoRetried = false; go(); };
+// Replace / Remove
+const PROMPT_TIP = $("#prompt").placeholder;
+segPick("taskSeg", "task", t => {
+  S.task = t; const rm = t === "remove";
+  $("#removeNote").classList.toggle("hidden", !rm);
+  $("#imgDrop").classList.toggle("hidden", rm || !!S.ref); $("#ref").classList.toggle("hidden", rm || !S.ref);
+  $("#objH").textContent = rm ? "Remove object" : "New object";
+  $("#promptH").textContent = rm ? "What's behind it" : "Describe it";
+  $("#promptHint").textContent = rm ? "Optional. Helps fill the gap, e.g. “an empty wooden table”." : "What it is, how it looks, and how it sits in the scene.";
+  $("#prompt").placeholder = rm ? "An empty wooden table, soft daylight" : PROMPT_TIP;
+  $("#goBtn").textContent = rm ? "Remove" : "Swap"; if (!S.points.length) $("#stageHint").textContent = `Tap the object you want to ${t}`;
+  $("#promptAi").classList.toggle("hidden", rm || !S.ai?.enabled);
+  updateGo();
+});
 $("#cancelBtn").onclick = () => call("/api/cancel", {}).catch(() => { });
 function setRoute(p, frac) {
   const order = ["prep", "track", "gen", "fin"], i = order.indexOf(p);
@@ -621,7 +636,7 @@ function setAi(ai) {
   S.ai = ai;
   const on = ai.enabled;
   $("#askSec").classList.toggle("hidden", !on);
-  $("#promptAi").classList.toggle("hidden", !on);
+  $("#promptAi").classList.toggle("hidden", !on || S.task === "remove");
   $("#suggestBtn").classList.toggle("hidden", !on);
   $("#checkBtn").hidden = !on;
   $("#autoCheckRow").classList.toggle("hidden", !on);

@@ -157,7 +157,7 @@ def results():
             except Exception: pass
         ok = lambda k: m.get(k) and pathlib.Path(m[k]).exists()
         rows.append({"name": f.name, "url": url(f), "path": str(f), "thumb": url(thumb) if thumb.exists() else None,
-                     "time": f.stat().st_mtime, "size": f.stat().st_size, "prompt": m.get("prompt"), "duration": m.get("duration"),
+                     "time": f.stat().st_mtime, "size": f.stat().st_size, "prompt": m.get("prompt") or ("Object removed" if m.get("task") == "remove" else None), "duration": m.get("duration"),
                      "mask_url": url(m["mask"]) if ok("mask") else None, "before": m["before"] if ok("before") else None,
                      "before_url": url(m["before"]) if ok("before") else None, "image": m["image"] if ok("image") else None})
     return rows
@@ -201,7 +201,7 @@ def run_job(a):
             job.update(before=str(before), before_url=url(before))
         except Exception: pass
         meta = {"prompt": a["prompt"], "duration": swap.probe(out["result"])["duration"], "mask": out.get("mask_check"),
-                "before": job.get("before"), "image": a["image"]}
+                "before": job.get("before"), "image": a["image"], "task": "remove" if not a["image"] else "replace"}
         pathlib.Path(out["result"]).with_suffix(".json").write_text(json.dumps(meta))
         job.update(state="done", result=out.get("result"), result_url=url(out["result"]),
                    mask_url=url(out["mask_check"]) if out.get("mask_check") else None, marked=swap.is_marked(out["result"]))

@@ -57,6 +57,10 @@ On first start you'll be asked to accept responsibility for how you use the tool
 6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
    (new seed), or **Swap more** to replace a second thing in the result.
 
+**Remove instead of replace:** switch **Replace → Remove** above the reference image. No reference is needed; the selected
+object is taken out and the background filled in. Optionally say what's behind it ("an empty wooden table"). Select a
+little extra around the object so its shadow goes too (or raise **Grow selection** under Advanced).
+
 The result keeps the **original resolution** (up to 1920 px on the long side), **frame rate and sound**. Only the selected
 area is regenerated (the model works at 16 fps; the new object is motion-interpolated up to your video's rate); every
 other pixel is copied from your video. Results are in the **Library** tab.

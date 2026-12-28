@@ -133,7 +133,12 @@
         </section>
 
         <section class="sec">
-          <h3>New object</h3>
+          <div class="sec-h"><h3 id="objH">New object</h3>
+            <div class="seg" id="taskSeg" role="group" aria-label="What to do">
+              <button class="active" data-task="replace" aria-pressed="true">Replace</button>
+              <button data-task="remove" aria-pressed="false" title="Take the object out and fill in what's behind it">Remove</button></div></div>
+          <p class="sub hidden" id="removeNote">The selected object is taken out and the background filled in. No reference image needed.
+            Select a little extra around it so its shadow goes too.</p>
           <label class="drop small" id="imgDrop">
             <input type="file" accept="image/*" id="imgInput" hidden>
             <svg class="ic lg"><use href="#i-image"/></svg>
@@ -150,13 +155,13 @@
         </section>
 
         <section class="sec">
-          <div class="sec-h"><h3>Describe it</h3>
+          <div class="sec-h"><h3 id="promptH">Describe it</h3>
             <span class="ai-btns hidden" id="promptAi">
               <button class="btn plain small" id="writeBtn" title="Look at the reference image and write the description"><svg class="ic"><use href="#i-sparkle"/></svg>Write</button>
               <button class="btn plain small" id="improveBtn" title="Make your description more detailed"><svg class="ic"><use href="#i-wand"/></svg>Improve</button>
             </span></div>
           <textarea id="prompt" rows="3" placeholder="A red ceramic coffee mug with a white handle, on the table, soft daylight"></textarea>
-          <p class="sub">What it is, how it looks, and how it sits in the scene.</p>
+          <p class="sub" id="promptHint">What it is, how it looks, and how it sits in the scene.</p>
         </section>
 
         <section class="sec">
