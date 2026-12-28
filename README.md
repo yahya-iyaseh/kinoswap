@@ -10,7 +10,7 @@ its place, following the original motion. Nothing is uploaded anywhere.
 It is a focused interface on top of [ComfyUI](https://github.com/Comfy-Org/ComfyUI), which runs as a hidden engine,
 with a built-in model manager that downloads pinned, checksum-verified models.
 
-> Status: early (v1.0). Built and tested on an Apple Silicon Mac (M5, 24 GB). Linux with an NVIDIA GPU should work
+> Status: early (v1.1). Built and tested on an Apple Silicon Mac (M5, 24 GB). Linux with an NVIDIA GPU should work
 > but is untested. Windows: not supported yet (try WSL).
 
 ## What you need
@@ -33,8 +33,8 @@ cd video-swap
 ./videoswap
 ```
 
-On first start you'll be asked to accept responsibility for how you use the tool (see below). Then open the
-**Models** tab and press **Download required** (about 11 GB).
+On first start you'll be asked to accept responsibility for how you use the tool (see below). Then press
+**Download essentials** (about 9 GB, once).
 
 - `./videoswap --browser` opens the interface in your web browser instead of a window.
 - `./build_app.sh` (macOS) adds a **Video Swap** app to `/Applications` with its own Dock icon. It's built on your
@@ -46,26 +46,60 @@ On first start you'll be asked to accept responsibility for how you use the tool
 
 ## How to use
 
-1. **Add a video.** Pick the start second (the shot you want).
-2. **Tap the object** to replace. It turns blue. Add more taps to grow the selection, switch to **Exclude** and tap
-   anything next to it that must stay.
-3. **Add a reference image** of the new object (a plain background works best) and **describe it** in a sentence.
-4. **Run swap.** You'll see the progress and the time left. The **mask check** video shows exactly what was replaced.
+1. **Drop a video** on the window. Drag along the filmstrip to choose which part to edit (1, 2, 3 or 5 seconds).
+2. **Tap the object** you want to replace. It lifts out with a glow, like "lift subject" on a phone. Tap again to add
+   to the selection; hold **⌥** (or switch to **Exclude**) and tap to remove a part. **⌘Z** undoes a tap.
+3. Optional: **Preview tracking** shows in a few seconds how the selection follows the object through the clip.
+4. **Add a reference image** of the new object. **Isolate object** removes its background (tap the image to pick a
+   different part). **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
+5. Press **Swap**. You'll see each stage and the time left, and can cancel at any point.
+6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
+   (new seed), or **Swap more** to replace a second thing in the result.
 
-Tips: raise **Mask grow** if edges of the old object remain; use more **Steps** and the **14B** model for complex
-objects; change the **Seed** for a different take; **Use result as the new input** to swap a second thing.
+The result keeps the **original resolution** (up to 1920 px on the long side) **and sound**. Only the selected area
+is regenerated; every other pixel is copied from your video. Results are in the **Library** tab.
 
-Command line, for scripting:
+Tips: raise **Selection margin** if edges of the old object remain; use **Best quality** and the **Large** model for
+complex objects; **Detail: High** works at 720p (slower).
+
+Command line, for scripting (points are fractions of the frame, `0.5,0.5` is the centre; add `,0` to exclude):
 
 ```bash
-.venv/bin/python run.py VIDEO.mp4 OBJECT.png "a red ceramic mug" 420,260 [X,Y ...] [X,Y,0 = exclude] --frames 33 --steps 12
+.venv/bin/python run.py VIDEO.mp4 OBJECT.png "a red ceramic mug" 0.48,0.62 [X,Y ...] [X,Y,0] --frames 33 [--quality] [--res 720p]
 ```
 
 ### How long it takes
 
-On an M5 with 24 GB: the small model takes about **30 s per step** at 480p, so a 2-second clip at 12 steps takes
-about 6–7 minutes. The 14B model gives better results but needs ~20 GB of free memory (close virtual machines and big
-apps first) and is several times slower. The **System** tab shows memory use and can free memory or cancel a run.
+Measured on an M5 with 24 GB, 2-second clip at 480p, small model:
+
+| Mode | Steps | Time |
+|---|---|---|
+| Fast (rCM, default) | 4 | about 3–4 minutes |
+| Best quality | 20 | about 20–25 minutes |
+
+The Large (14B) model gives better results on complex objects but needs ~20 GB of free memory (close virtual machines
+and big apps first) and is several times slower. The **System** tab shows memory use and can free memory.
+
+## AI assistant (optional)
+
+Video Swap can use a language model to help, in **Models → AI assistant**:
+
+- **Write the description** from your reference image, and **improve** one you wrote.
+- **Suggest settings** for the clip and object.
+- **Describe what to swap** ("replace the mug on the left with this plant") and it taps the object for you.
+- **Check the result**: it scores the swap, lists problems and can retry with better settings (automatically if you
+  turn on **Check results with AI and retry once** under Advanced).
+
+Supported: **Claude** (Anthropic), **ChatGPT** (OpenAI), **Gemini** (Google), **Kimi** (Moonshot AI), **DeepSeek**,
+**Ollama** (runs on your Mac, nothing leaves it) and any OpenAI-compatible server.
+API keys are stored in the macOS Keychain. For Claude you can skip the key if you're signed in with Anthropic's CLI:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+**Privacy:** the assistant is off until you turn it on. When it's on, the frames and images it needs are sent to the
+provider you chose and are subject to its terms. The video swap itself always runs on your computer.
 
 ## Models
 
@@ -75,11 +109,14 @@ revision. Downloads resume if interrupted.
 | Model | Size | Licence | Needed |
 |---|---|---|---|
 | [Wan2.1 VACE 1.3B](https://huggingface.co/Comfy-Org/Wan-2.1) | 4.3 GB | Apache-2.0 | yes |
-| [UMT5-XXL text encoder, Q8 GGUF](https://huggingface.co/city96/umt5-xxl-encoder-gguf) | 6.0 GB | Apache-2.0 | yes |
+| [UMT5-XXL text encoder, Q5_K_M GGUF](https://huggingface.co/city96/umt5-xxl-encoder-gguf) | 4.1 GB | Apache-2.0 | yes |
 | [Wan 2.1 VAE](https://huggingface.co/Comfy-Org/Wan-2.1) | 0.25 GB | Apache-2.0 | yes |
 | [SAM 2.1 base+](https://huggingface.co/Kijai/sam2-safetensors) | 0.3 GB | Apache-2.0 | yes |
+| [rCM fast mode for 1.3B](https://huggingface.co/Kijai/WanVideo_comfy) | 0.19 GB | Apache-2.0 | yes |
+| [Self-Forcing fast mode for 1.3B](https://huggingface.co/Kijai/WanVideo_comfy) | 0.09 GB | Apache-2.0 | optional |
 | [Wan2.1 VACE 14B, Q4 GGUF](https://huggingface.co/QuantStack/Wan2.1_14B_VACE-GGUF) | 11.6 GB | Apache-2.0 | optional |
-| [CausVid LoRA (Fast mode for 14B)](https://huggingface.co/Kijai/WanVideo_comfy) | 0.2 GB | **CC-BY-NC-4.0, non-commercial only** | optional |
+| [Lightx2v fast mode for 14B](https://huggingface.co/Kijai/WanVideo_comfy) | 0.32 GB | Apache-2.0 | optional |
+| [SAM 2.1 large](https://huggingface.co/Kijai/sam2-safetensors) | 0.9 GB | Apache-2.0 | optional |
 
 Check each model's licence before commercial use.
 
@@ -127,7 +164,8 @@ It builds on:
 | [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | GPL-3.0 |
 | [ComfyUI-VideoHelperSuite](https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite), [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) | GPL-3.0 |
 | [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF), [ComfyUI-segment-anything-2](https://github.com/kijai/ComfyUI-segment-anything-2) | Apache-2.0 |
-| [Gradio](https://github.com/gradio-app/gradio), [c2pa-python](https://github.com/contentauth/c2pa-python) | Apache-2.0 / MIT or Apache-2.0 |
+| [c2pa-python](https://github.com/contentauth/c2pa-python) | MIT or Apache-2.0 |
+| [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python) | MIT |
 | [pywebview](https://github.com/r0x0r/pywebview) | BSD-3-Clause |
 | [PyTorch](https://github.com/pytorch/pytorch) | BSD-3-Clause |
 
@@ -137,10 +175,11 @@ Video Swap is an independent project, not affiliated with or endorsed by Comfy O
 ## Troubleshooting
 
 - **Logs:** `logs/comfyui.log` (engine) and `logs/app.log` (app built with `build_app.sh`).
-- **"Selection preview failed":** the engine isn't running. Go to **System** and press **Restart engine**.
+- **Tapping does nothing / "engine isn't running":** the engine isn't running. Go to **System** and press **Restart engine**.
 - **Very slow, or the computer freezes:** memory is full. Use the 1.3B model, fewer frames, close other apps, or
   press **Free memory**.
-- **Edges of the old object remain:** raise **Mask grow**, or add more Include taps.
+- **Edges of the old object remain:** raise **Selection margin**, or tap more of the object.
+- **The selection drifts off the object:** use **Preview tracking**, add taps, or turn on **Precise selection** (SAM 2.1 large).
 
 ## Contributing
 

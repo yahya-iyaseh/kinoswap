@@ -1,0 +1,716 @@
+/* Video Swap UI. Plain JS, no build step. Talks to server.py (same origin). */
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const FPS = 16;
+
+// ---------- api ----------
+async function call(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `Unexpected reply (${r.status})` }));
+  if (!r.ok || j.error) throw new Error(j.error || `Request failed (${r.status})`);
+  return j;
+}
+async function upload(file) {
+  const r = await fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file });
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || "Upload failed");
+  return j;
+}
+function toast(msg, err = false, ms = 4200) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
+  $("#toasts").append(t); setTimeout(() => t.remove(), err ? ms + 3000 : ms);
+}
+const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const gb = b => (b / 1e9).toFixed(b < 1e9 ? 2 : 1) + " GB";
+
+// ---------- state ----------
+const S = {
+  state: null, video: null, frame: null, points: [], mask: null, maskReq: 0, start: 0, frames: 33, res: "480p", fast: true,
+  ref: null, refPoints: [], cut: null, running: false, result: null, mode: "add", ai: null, lastArgs: null, autoRetried: false,
+};
+const segLen = () => S.frames / FPS;
+
+// ---------- tabs ----------
+function show(view) {
+  $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.view === view));
+  $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
+  if (view === "library") loadLibrary();
+  if (view === "models") loadModels();
+  if (view === "system") loadSystem();
+}
+$$(".tab").forEach(t => t.onclick = () => show(t.dataset.view));
+$("#enginePill").onclick = () => show("system");
+
+// ---------- boot / engine status ----------
+async function refreshState() {
+  try {
+    S.state = await call("/api/state");
+  } catch { setEngine("bad", "App server stopped"); return; }
+  const st = S.state;
+  setEngine(st.engine ? "ok" : "busy", st.engine ? "Engine ready" : "Starting engine…");
+  $("#gate").classList.toggle("hidden", st.accepted);
+  const needModels = st.missing.length > 0;
+  $("#setupCard").classList.toggle("hidden", !needModels || !!S.video);
+  $("#videoDrop").classList.toggle("hidden", needModels || !!S.video);
+  fillModels(st.models);
+  $("#samLarge").disabled = !st.sam_large;
+  $("#samLarge").closest(".switch").title = st.sam_large ? "" : "Install “Object selector · precise” in Models";
+  $("#negative").value ||= st.negative;
+  $("#ver").textContent = st.version;
+  setAi(st.ai);
+  updateGo();
+}
+function setEngine(kind, text) { $("#engineDot").className = "dot " + kind; $("#engineText").textContent = text; }
+function fillModels(list) {
+  const sel = $("#model"), cur = sel.value;
+  const label = n => (n.includes("14B") ? "Large · 14B" : "Small · 1.3B") + (n.endsWith(".gguf") ? " (4-bit)" : "");
+  const want = list.join("|");
+  if (sel.dataset.list !== want) {
+    sel.innerHTML = list.map(n => `<option value="${n}">${label(n)}</option>`).join("") || `<option value="">No swap model installed</option>`;
+    sel.dataset.list = want;
+    if (list.includes(cur)) sel.value = cur;
+  }
+}
+setInterval(refreshState, 4000);
+
+$("#acceptBtn").onclick = async () => { await call("/api/accept", {}); $("#gate").classList.add("hidden"); };
+
+// ---------- video ----------
+const video = $("#video"), overlay = $("#overlay"), ctx = overlay.getContext("2d");
+async function setVideo(v) {
+  S.video = v; S.points = []; S.mask = null; S.frame = null; S.result = null; S.start = 0;
+  $("#videoDrop").classList.add("hidden"); $("#setupCard").classList.add("hidden");
+  $("#viewport").classList.remove("hidden"); $("#timeline").classList.remove("hidden");
+  $("#replaceVideo").hidden = false;
+  editMode();
+  video.src = v.url;
+  $("#clipMeta").textContent = `${v.w}×${v.h} · ${v.duration.toFixed(1)} s${v.audio ? " · sound" : ""}`;
+  // longest clip that fits
+  const maxF = Math.floor(v.duration * FPS);
+  $$("#lenSeg button").forEach(b => b.disabled = +b.dataset.f > Math.max(17, maxF));
+  if (S.frames > maxF) pickLen([17, 33, 49, 81].filter(f => f <= Math.max(17, maxF)).pop());
+  await new Promise(r => { if (video.readyState >= 1) r(); else video.onloadedmetadata = r; });
+  video.currentTime = 0;
+  layoutOverlay(); drawTrack(); loadStrip(); await grabFrame();
+  updateGo(); estimate();
+}
+async function loadStrip() {
+  try {
+    const r = await call("/api/strip", { video: S.video.path, n: 12 });
+    $("#strip").innerHTML = r.urls.map(u => `<img src="${u}" alt="">`).join("");
+  } catch { $("#strip").innerHTML = ""; }
+}
+async function grabFrame() {
+  const r = await call("/api/frame", { video: S.video.path, t: S.start, res: S.res });
+  S.frame = r;
+  if (S.points.length) select(); else draw();
+}
+function pickFile(accept) {
+  return new Promise(res => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.onchange = () => res(i.files[0]); i.click(); });
+}
+async function takeVideo(file) {
+  if (!file) return;
+  try { toast("Loading video…", false, 1500); setVideo(await upload(file)); }
+  catch (e) { toast(e.message, true); }
+}
+$("#videoInput").onchange = e => takeVideo(e.target.files[0]);
+$("#replaceVideo").onclick = async () => takeVideo(await pickFile("video/*"));
+
+// drag & drop anywhere on the stage: videos -> clip, images -> reference
+for (const [el, kinds] of [[$(".stage-col"), "both"], [$("#imgDrop"), "image"]]) {
+  el.addEventListener("dragover", e => { e.preventDefault(); (el.querySelector(".drop") || el).classList.add("over"); });
+  el.addEventListener("dragleave", () => $$(".drop.over").forEach(d => d.classList.remove("over")));
+  el.addEventListener("drop", e => {
+    e.preventDefault(); $$(".drop.over").forEach(d => d.classList.remove("over"));
+    const f = e.dataTransfer.files[0]; if (!f) return;
+    if (f.type.startsWith("image/")) takeRef(f); else if (kinds === "both") takeVideo(f);
+  });
+}
+
+// ---------- overlay: selection "lift" ----------
+const maskCanvas = document.createElement("canvas"), ring = document.createElement("canvas");
+let sweep = 0;
+function layoutOverlay() {
+  const r = video.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  overlay.width = Math.round(r.width * dpr); overlay.height = Math.round(r.height * dpr);
+  draw();
+}
+new ResizeObserver(layoutOverlay).observe(video);
+function prepMask(img) {
+  const w = overlay.width, h = overlay.height;
+  if (!w || !h) return;  // stage hidden (result view); redone on the next resize
+  maskCanvas.width = ring.width = w; maskCanvas.height = ring.height = h;
+  const m = maskCanvas.getContext("2d"); m.clearRect(0, 0, w, h);
+  m.drawImage(img, 0, 0, w, h);
+  // mask image is white-on-black: turn black transparent
+  const d = m.getImageData(0, 0, w, h), p = d.data;
+  for (let i = 0; i < p.length; i += 4) { p[i + 3] = p[i]; p[i] = p[i + 1] = p[i + 2] = 255; }
+  m.putImageData(d, 0, 0);
+  // outline ring = dilated mask minus mask
+  const g = ring.getContext("2d"), k = Math.max(2, Math.round(w / 420));
+  g.clearRect(0, 0, w, h);
+  for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k], [k, k], [-k, -k], [k, -k], [-k, k]]) g.drawImage(maskCanvas, dx, dy);
+  g.globalCompositeOperation = "destination-out"; g.drawImage(maskCanvas, 0, 0); g.globalCompositeOperation = "source-over";
+}
+function draw() {
+  const w = overlay.width, h = overlay.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!S.video || S.result || !video.paused) return;
+  if (S.mask) {
+    // dim everything else slightly, tint the subject, white lift outline with a soft yellow glow
+    ctx.save(); ctx.fillStyle = "rgba(0,0,0,.28)"; ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "destination-out"; ctx.drawImage(maskCanvas, 0, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha = .16; ctx.drawImage(tinted(maskCanvas, "#ffd60a"), 0, 0); ctx.restore();
+    ctx.save(); ctx.shadowColor = "rgba(255,214,10,.9)"; ctx.shadowBlur = 14 * (devicePixelRatio || 1); ctx.drawImage(ring, 0, 0); ctx.restore();
+    if (sweep > 0 && sweep < 1) {  // light sweep across the lifted subject
+      const t = document.createElement("canvas"); t.width = w; t.height = h; const c = t.getContext("2d");
+      const x = -w * .3 + sweep * w * 1.6, gr = c.createLinearGradient(x - w * .15, 0, x + w * .15, h * .3);
+      gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(.5, "rgba(255,255,255,.55)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = gr; c.fillRect(0, 0, w, h); c.globalCompositeOperation = "destination-in"; c.drawImage(maskCanvas, 0, 0);
+      ctx.drawImage(t, 0, 0);
+    }
+  }
+  const dpr = devicePixelRatio || 1;
+  for (const [x, y, inc] of S.points) {
+    const cx = x * w, cy = y * h, r = 7 * dpr;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = inc ? "#ffd60a" : "#ff6961"; ctx.fill();
+    ctx.lineWidth = 2.5 * dpr; ctx.strokeStyle = "#fff"; ctx.stroke();
+    ctx.beginPath(); ctx.strokeStyle = inc ? "#1d1700" : "#fff"; ctx.lineWidth = 2 * dpr;
+    ctx.moveTo(cx - 3.5 * dpr, cy); ctx.lineTo(cx + 3.5 * dpr, cy);
+    if (inc) { ctx.moveTo(cx, cy - 3.5 * dpr); ctx.lineTo(cx, cy + 3.5 * dpr); }
+    ctx.stroke();
+  }
+}
+const tintCache = document.createElement("canvas");
+function tinted(src, color) {
+  tintCache.width = src.width; tintCache.height = src.height;
+  const c = tintCache.getContext("2d"); c.drawImage(src, 0, 0);
+  c.globalCompositeOperation = "source-in"; c.fillStyle = color; c.fillRect(0, 0, src.width, src.height); c.globalCompositeOperation = "source-over";
+  return tintCache;
+}
+function playSweep() {
+  const t0 = performance.now();
+  const step = now => { sweep = Math.min(1, (now - t0) / 750); draw(); if (sweep < 1) requestAnimationFrame(step); else { sweep = 0; draw(); } };
+  requestAnimationFrame(step);
+}
+overlay.addEventListener("pointerdown", e => {
+  if (!S.frame || S.running) return;
+  closeTrack();
+  const r = overlay.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const inc = !(e.altKey || S.mode === "remove");
+  if (!inc && !S.points.some(p => p[2])) { toast("Tap the object first, then use Exclude to trim the selection."); return; }
+  S.points.push([x, y, inc]); draw(); select();
+});
+async function select() {
+  $("#undoBtn").disabled = $("#clearBtn").disabled = !S.points.length;
+  $("#trackBtn").disabled = !S.points.some(p => p[2]);
+  $("#stageHint").textContent = S.points.length ? "Tap again to add, ⌥-tap or Exclude to remove" : "Tap the object you want to replace";
+  if (!S.points.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
+  const id = ++S.maskReq;
+  $("#selSpin").classList.remove("hidden");
+  try {
+    const r = await call("/api/select", { frame: S.frame.path, points: S.points, sam: $("#samLarge").checked ? "large" : "base" });
+    if (id !== S.maskReq) return;
+    const img = new Image(); img.src = r.url; await img.decode();
+    const first = !S.mask; S.mask = img; prepMask(img); draw(); if (first) playSweep();
+  } catch (e) { toast(e.message, true); }
+  finally { if (id === S.maskReq) $("#selSpin").classList.add("hidden"); updateGo(); }
+}
+new ResizeObserver(() => { if (S.mask) { prepMask(S.mask); draw(); } }).observe(overlay);
+$("#undoBtn").onclick = () => { S.points.pop(); select(); };
+$("#trackBtn").onclick = () => busy($("#trackBtn"), async () => {
+  video.pause();
+  const r = await call("/api/track", { video: S.video.path, frame: S.frame.path, points: S.points, frames: S.frames, start: S.start,
+    res: S.res, grow: +$("#grow").value, sam: $("#samLarge").checked ? "large" : "base" });
+  S.tracking = true;
+  $("#compare").classList.remove("hidden"); $("#trackNote").classList.remove("hidden"); $("#stageHint").classList.add("hidden");
+  $("#handle").hidden = true; $$(".compare .tag").forEach(t => t.hidden = true); before.hidden = true;
+  $("#afterWrap").style.clipPath = "none"; after.src = r.url; after.muted = true; after.play();
+});
+function closeTrack() {
+  if (!S.tracking) return; S.tracking = false; after.pause();
+  $("#trackNote").classList.add("hidden"); $("#compare").classList.add("hidden"); $("#stageHint").classList.remove("hidden");
+}
+$("#closeTrack").onclick = closeTrack;
+$("#clearBtn").onclick = () => { S.points = []; select(); };
+$$("#modeSeg button").forEach(b => b.onclick = () => {
+  S.mode = b.dataset.mode; $$("#modeSeg button").forEach(x => x.classList.toggle("active", x === b)); overlay.classList.toggle("remove", S.mode === "remove");
+});
+
+// ---------- timeline ----------
+const track = $("#track");
+function drawTrack() {
+  if (!S.video) return;
+  const d = S.video.duration, L = Math.min(segLen(), d);
+  $("#segRange").style.left = (S.start / d * 100) + "%";
+  $("#segRange").style.width = (L / d * 100) + "%";
+  $("#playhead").style.left = (video.currentTime / d * 100) + "%";
+  $("#timeText").textContent = fmtTime(video.currentTime);
+}
+let scrubbing = false;
+function scrubTo(e) {
+  const r = track.getBoundingClientRect(), d = S.video.duration;
+  const t = Math.max(0, Math.min(d - Math.min(segLen(), d), (e.clientX - r.left) / r.width * d - segLen() / 2));
+  S.start = Math.round(t * FPS) / FPS; video.pause(); video.currentTime = S.start; drawTrack();
+}
+track.addEventListener("pointerdown", e => { if (!S.video || S.running) return; scrubbing = true; track.setPointerCapture(e.pointerId); S.mask = null; draw(); scrubTo(e); });
+track.addEventListener("pointermove", e => scrubbing && scrubTo(e));
+track.addEventListener("pointerup", () => { if (!scrubbing) return; scrubbing = false; grabFrame(); estimate(); });
+video.addEventListener("timeupdate", drawTrack);
+video.addEventListener("seeked", () => { drawTrack(); draw(); });
+function togglePlay() {
+  if (!S.video || S.result) return;
+  if (video.paused) {
+    if (video.currentTime < S.start || video.currentTime >= S.start + segLen() - .05) video.currentTime = S.start;
+    video.play(); draw();
+  } else { video.pause(); video.currentTime = S.start; }
+}
+video.addEventListener("play", () => { $("#playBtn use").setAttribute("href", "#i-pause"); $("#stageHint").style.opacity = 0; });
+video.addEventListener("pause", () => { $("#playBtn use").setAttribute("href", "#i-play"); $("#stageHint").style.opacity = 1; draw(); });
+(function tick() {
+  if (S.video && !video.paused) {
+    if (video.currentTime >= S.start + segLen()) { video.pause(); video.currentTime = S.start; }
+    drawTrack();
+  }
+  requestAnimationFrame(tick);
+})();
+$("#playBtn").onclick = togglePlay;
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, textarea, select")) return;
+  if (e.code === "Space" && $("#view-create").classList.contains("active")) { e.preventDefault(); S.result ? toggleCompare() : togglePlay(); }
+  if ((e.metaKey || e.ctrlKey) && e.key === "z" && S.points.length && !S.result) { e.preventDefault(); S.points.pop(); select(); }
+});
+
+// ---------- reference ----------
+const refBox = $("#refBox"), refOv = $("#refOverlay");
+let refImgEl = null;
+async function takeRef(file) {
+  if (!file) return;
+  try {
+    S.ref = await upload(file); S.refPoints = []; S.cut = null;
+    $("#imgDrop").classList.add("hidden"); $("#ref").classList.remove("hidden");
+    if (!refImgEl) { refImgEl = new Image(); refImgEl.alt = "Reference image"; refBox.prepend(refImgEl); }
+    refImgEl.src = S.ref.url;
+    if ($("#isolate").checked) isolate([[.5, .5, true]]);
+    drawRef(); updateGo();
+    if (S.ai?.enabled && !$("#prompt").value.trim()) aiWrite(true);
+  } catch (e) { toast(e.message, true); }
+}
+$("#imgInput").onchange = e => takeRef(e.target.files[0]);
+$("#refChange").onclick = async () => takeRef(await pickFile("image/*"));
+function drawRef() {
+  const r = refBox.getBoundingClientRect(), dpr = devicePixelRatio || 1, c = refOv.getContext("2d");
+  refOv.width = r.width * dpr; refOv.height = r.height * dpr; c.clearRect(0, 0, refOv.width, refOv.height);
+  if (!$("#isolate").checked || S.cut || !S.ref) return;
+  // map image-relative points onto the contained image box
+  const { x, y, w, h } = refRect();
+  for (const [px, py] of S.refPoints) { c.beginPath(); c.arc((x + px * w) * dpr, (y + py * h) * dpr, 5 * dpr, 0, 7); c.fillStyle = "#ffd60a"; c.fill(); c.lineWidth = 2 * dpr; c.strokeStyle = "#fff"; c.stroke(); }
+}
+function refRect() {
+  const r = refBox.getBoundingClientRect(), k = Math.min(r.width / S.ref.w, r.height / S.ref.h);
+  const w = S.ref.w * k, h = S.ref.h * k; return { x: (r.width - w) / 2, y: (r.height - h) / 2, w, h };
+}
+refOv.addEventListener("pointerdown", e => {
+  if (!S.ref || !$("#isolate").checked) return;
+  const b = refBox.getBoundingClientRect(), { x, y, w, h } = refRect();
+  const px = (e.clientX - b.left - x) / w, py = (e.clientY - b.top - y) / h;
+  if (px < 0 || py < 0 || px > 1 || py > 1) return;
+  if (S.cut) { S.cut = null; S.refPoints = []; refImgEl.src = S.ref.url; }  // tapping again starts a new cut-out
+  S.refPoints.push([px, py, true]); drawRef(); isolate(S.refPoints);
+});
+async function isolate(points) {
+  S.refPoints = points; $("#refSpin").classList.remove("hidden");
+  try {
+    const r = await call("/api/cutout", { image: S.ref.path, points, sam: $("#samLarge").checked ? "large" : "base" });
+    S.cut = r; refImgEl.src = r.url; $("#isolateHint").textContent = "Isolated. Tap the image to pick a different part.";
+  } catch (e) { toast(e.message, true); S.cut = null; }
+  finally { $("#refSpin").classList.add("hidden"); drawRef(); }
+}
+$("#isolate").onchange = e => {
+  refBox.classList.toggle("picking", e.target.checked);
+  if (!S.ref) return;
+  if (e.target.checked) { $("#isolateHint").textContent = "Finding the object…"; isolate([[.5, .5, true]]); }
+  else { S.cut = null; refImgEl.src = S.ref.url; $("#isolateHint").textContent = "Removes the background so only the object guides the swap."; drawRef(); }
+};
+
+// ---------- settings ----------
+function segPick(id, attr, fn) { $$(`#${id} button`).forEach(b => b.onclick = () => { $$(`#${id} button`).forEach(x => x.classList.toggle("active", x === b)); fn(b.dataset[attr]); estimate(); updateGo(); }); }
+function pickLen(f) { S.frames = +f; $$("#lenSeg button").forEach(b => b.classList.toggle("active", +b.dataset.f === S.frames)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); drawTrack(); } }
+segPick("lenSeg", "f", pickLen);
+segPick("speedSeg", "fast", v => S.fast = v === "1");
+segPick("resSeg", "res", v => { S.res = v; if (S.video) { S.mask = null; grabFrame(); } });
+$("#model").onchange = () => estimate();
+function slider(id, out, fmt) {
+  const el = $("#" + id), o = $("#" + out);
+  const upd = () => { el.style.setProperty("--p", ((el.value - el.min) / (el.max - el.min) * 100) + "%"); o.textContent = fmt(+el.value); };
+  el.addEventListener("input", upd); upd(); return el;
+}
+slider("grow", "growOut", v => v + " px");
+slider("feather", "featherOut", v => v);
+slider("strength", "strengthOut", v => v.toFixed(2));
+slider("steps", "stepsOut", v => v ? v : "Auto").addEventListener("change", estimate);
+$("#dice").onclick = () => $("#seed").value = Math.floor(Math.random() * 1e6);
+$("#prompt").addEventListener("input", updateGo);
+$("#samLarge").onchange = () => S.points.length && select();
+
+let estT;
+function estimate() {
+  clearTimeout(estT);
+  estT = setTimeout(async () => {
+    if (!S.video || !$("#model").value) return;
+    try {
+      const r = await call("/api/estimate", { video: S.video.path, res: S.res, frames: S.frames, fast: S.fast, model: $("#model").value, steps: +$("#steps").value || null });
+      S.est = r; updateGo();
+    } catch { }
+  }, 150);
+}
+function missing() {
+  if (!S.state?.engine) return "Waiting for the AI engine to start…";
+  if (S.state?.missing?.length) return "Download the essential models first";
+  if (!S.video) return "Add a video to begin";
+  if (!S.points.some(p => p[2])) return "Tap the object you want to replace";
+  if (!S.ref) return "Add a reference image of the new object";
+  if (!$("#prompt").value.trim()) return "Describe the new object";
+  return "";
+}
+function updateGo() {
+  const m = missing();
+  $("#goBtn").disabled = !!m || S.running;
+  const e = S.est;
+  $("#est").textContent = m || (e ? `About ${fmtDur(e.seconds)} · ${e.fast ? "Fast" : "Best quality"} · result ${e.out[0]}×${e.out[1]}` : "");
+}
+
+// ---------- run ----------
+function args() {
+  const steps = +$("#steps").value;
+  return {
+    video: S.video.path, image: S.cut ? S.cut.path : S.ref.path, prompt: $("#prompt").value.trim(), points: S.points,
+    start: S.start, frames: S.frames, res: S.res, model: $("#model").value, fast: S.fast, seed: +$("#seed").value || 0,
+    grow: +$("#grow").value, feather: +$("#feather").value, strength: +$("#strength").value, steps: steps || null,
+    sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(),
+  };
+}
+async function go(a = args()) {
+  closeTrack();
+  try {
+    S.lastArgs = a; await call("/api/run", a);
+    S.running = true; video.pause(); draw();
+    $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); $("#verdict").classList.add("hidden");
+    setRoute("prep", 0); $("#progBar").style.width = "1%"; $("#progText").textContent = "Starting…"; $("#progTime").textContent = "";
+    poll();
+  } catch (e) { toast(e.message, true); }
+}
+$("#goBtn").onclick = () => { S.autoRetried = false; go(); };
+$("#cancelBtn").onclick = () => call("/api/cancel", {}).catch(() => { });
+function setRoute(p, frac) {
+  const order = ["prep", "track", "gen", "fin"], i = order.indexOf(p);
+  $$("#route li").forEach((li, k) => { li.classList.toggle("done", k < i); li.classList.toggle("now", k === i); });
+  $("#progBar").style.width = Math.max(1, Math.min(100, frac * 100)) + "%";
+}
+async function poll() {
+  let j;
+  try { j = await call("/api/job"); } catch { setTimeout(poll, 1500); return; }
+  if (j.state === "running") {
+    const L = j.live || {}, el = j.elapsed || 0, est = j.estimate || 0;
+    let phase = "prep", frac = Math.min(.06, el / Math.max(est, 1)), text = "Loading models…";
+    if (L.phase === "Tracking the object") { phase = "track"; frac = .06 + .1 * L.step / L.steps; text = `Tracking the object · frame ${L.step} of ${L.steps}`; }
+    if (L.phase === "Generating") { phase = "gen"; frac = .16 + .8 * L.step / L.steps; text = `Generating · step ${L.step} of ${L.steps}`; }
+    if (L.phase === "Generating" && L.step === L.steps) { phase = "fin"; frac = .97; text = "Finishing · blending into the original"; }
+    setRoute(phase, frac); $("#progText").textContent = text;
+    const left = L.phase === "Generating" && L.left != null ? L.left + 15 : Math.max(0, est - el);
+    $("#progTime").textContent = `${clock(el)}${left ? " · ~" + fmtDur(left) + " left" : ""}`;
+    setEngine("busy", "Swapping…");
+    setTimeout(poll, 1000); return;
+  }
+  S.running = false; $("#progress").classList.add("hidden"); $("#goBar").classList.remove("hidden"); refreshState();
+  if (j.state === "done") { showResult(j); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked) aiCheck(true); }
+  else if (j.state === "error") toast(j.error, true, 8000);
+  else if (j.note) toast(j.note);
+  updateGo();
+}
+function notify(msg) {
+  if (document.hasFocus()) return;
+  try { if (Notification.permission === "granted") new Notification("Video Swap", { body: msg }); } catch { }
+}
+
+// ---------- result / compare ----------
+const before = $("#before"), after = $("#after");
+function showResult(j) {
+  closeTrack(); S.result = j; video.pause(); draw();
+  $("#editTools").classList.add("hidden"); $("#resultTools").classList.remove("hidden"); $("#timeline").classList.add("hidden");
+  $("#compare").classList.remove("hidden"); $("#stageHint").classList.add("hidden");
+  $("#markedBadge").hidden = !j.marked;
+  $("#againBtn").hidden = !S.lastArgs;
+  before.src = j.before_url || ""; after.src = j.result_url;
+  setView(j.before_url ? "compare" : "result");
+  after.muted = false; after.play().catch(() => { after.muted = true; after.play(); }); if (j.before_url) before.play();
+}
+function setView(v) {
+  $$("#viewSeg button").forEach(b => b.classList.toggle("active", b.dataset.show === v));
+  $("#viewSeg [data-show=compare]").disabled = !S.result?.before_url;
+  $("#viewSeg [data-show=mask]").disabled = !S.result?.mask_url;
+  const cmp = v === "compare";
+  $("#afterWrap").style.clipPath = cmp ? "" : "none";
+  $("#handle").hidden = !cmp; $$(".compare .tag").forEach(t => t.hidden = !cmp);
+  before.hidden = !cmp;
+  const src = v === "mask" ? S.result.mask_url : S.result.result_url;
+  if (!after.src.endsWith(src)) { after.src = src; after.play(); }
+}
+$$("#viewSeg button").forEach(b => b.onclick = () => setView(b.dataset.show));
+after.addEventListener("timeupdate", () => { if (!before.hidden && Math.abs(before.currentTime - after.currentTime) > .08) before.currentTime = after.currentTime; });
+after.addEventListener("play", () => !before.hidden && before.play());
+after.addEventListener("pause", () => before.pause());
+function toggleCompare() { after.paused ? after.play() : after.pause(); }
+const cmpEl = $("#compare"), handle = $("#handle");
+let dragging = false;
+const setCut = x => { const r = cmpEl.getBoundingClientRect(), p = Math.max(0, Math.min(100, (x - r.left) / r.width * 100)); cmpEl.style.setProperty("--cut", p + "%"); handle.setAttribute("aria-valuenow", Math.round(p)); };
+cmpEl.addEventListener("pointerdown", e => { if (handle.hidden) return; dragging = true; cmpEl.setPointerCapture(e.pointerId); setCut(e.clientX); });
+cmpEl.addEventListener("pointermove", e => dragging && setCut(e.clientX));
+cmpEl.addEventListener("pointerup", () => dragging = false);
+handle.addEventListener("keydown", e => {
+  const cur = parseFloat(getComputedStyle(cmpEl).getPropertyValue("--cut")) || 50, d = e.key === "ArrowLeft" ? -5 : e.key === "ArrowRight" ? 5 : 0;
+  if (d) { cmpEl.style.setProperty("--cut", Math.max(0, Math.min(100, cur + d)) + "%"); e.preventDefault(); }
+});
+function editMode() {
+  S.result = null; after.pause(); before.pause();
+  $("#editTools").classList.remove("hidden"); $("#resultTools").classList.add("hidden"); $("#timeline").classList.toggle("hidden", !S.video);
+  $("#compare").classList.add("hidden"); $("#stageHint").classList.remove("hidden"); $("#verdict").classList.add("hidden");
+  draw(); updateGo();
+}
+$("#editBtn").onclick = editMode;
+$("#revealBtn").onclick = () => call("/api/reveal", { path: S.result.result }).catch(e => toast(e.message, true));
+$("#againBtn").onclick = () => { const s = Math.floor(Math.random() * 1e6); $("#seed").value = s; go({ ...S.lastArgs, seed: s }); };
+$("#reuseBtn").onclick = async () => {
+  const r = S.result; const meta = await call("/api/probe", { path: r.result });
+  await setVideo({ path: r.result, url: r.result_url, ...meta }); toast("The result is now your video. Tap the next thing to swap.");
+};
+
+// ---------- library ----------
+async function loadLibrary() {
+  const { items } = await call("/api/library");
+  $("#libEmpty").classList.toggle("hidden", items.length > 0);
+  $("#libGrid").innerHTML = items.map(it => `
+    <div class="tile" data-path="${it.path}">
+      <div class="thumb" data-url="${it.url}">${it.thumb ? `<img src="${it.thumb}" alt="">` : ""}<video muted loop playsinline preload="none"></video></div>
+      <div class="cap"><span>${new Date(it.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+        <button class="icon-btn" data-act="use" title="Swap something in this video" aria-label="Use as input"><svg class="ic"><use href="#i-chain"/></svg></button>
+        <button class="icon-btn" data-act="reveal" title="Show in Finder" aria-label="Show in Finder"><svg class="ic"><use href="#i-folder"/></svg></button>
+        <button class="icon-btn" data-act="del" title="Move to Trash" aria-label="Move to Trash"><svg class="ic"><use href="#i-trash"/></svg></button></div>
+    </div>`).join("");
+  $$("#libGrid .thumb").forEach(t => {
+    const v = $("video", t);
+    t.onmouseenter = () => { if (!v.src) v.src = t.dataset.url; v.play().catch(() => { }); };
+    t.onmouseleave = () => v.pause();
+    t.onclick = () => openResult(t.closest(".tile").dataset.path, t.dataset.url);
+  });
+  $$("#libGrid [data-act]").forEach(b => b.onclick = async e => {
+    e.stopPropagation(); const path = b.closest(".tile").dataset.path;
+    if (b.dataset.act === "reveal") return call("/api/reveal", { path });
+    if (b.dataset.act === "use") { const meta = await call("/api/probe", { path }); show("create"); return setVideo({ path, url: b.closest(".tile").querySelector(".thumb").dataset.url, ...meta }); }
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Move to Trash?"; setTimeout(() => loadLibrary(), 3500); return; }
+    await call("/api/library/delete", { name: path.split("/").pop() }); toast("Moved to Trash"); loadLibrary();
+  });
+}
+function openResult(path, url) {
+  show("create");
+  S.lastArgs = null;
+  if (!S.video) { $("#videoDrop").classList.add("hidden"); $("#viewport").classList.remove("hidden"); }
+  showResult({ result: path, result_url: url, marked: true });
+}
+$("#openResults").onclick = () => call("/api/open_folder", { which: "results" });
+
+// ---------- models ----------
+const GROUPS = [["Essentials", m => m.required], ["Better quality", m => m.key === "vace14"], ["Faster", m => m.key.startsWith("fast") && !m.required], ["More precise selection", m => m.key === "sam2l"]];
+let modelPoll;
+async function loadModels() {
+  const r = await call("/api/models");
+  $("#machine").textContent = `${r.ram} GB memory · ${r.disk_free} GB free`;
+  $("#modelGroups").innerHTML = GROUPS.map(([name, f]) => {
+    const ms = r.models.filter(f); if (!ms.length) return "";
+    const need = ms.filter(m => m.required && !m.installed).reduce((a, m) => a + m.size, 0);
+    return `<h2 class="group-h">${name}${need ? ` <button class="btn accent small" data-req>Download all · ${gb(need)}</button>` : ""}</h2><div class="mlist">${ms.map(row).join("")}</div>`;
+  }).join("");
+  $$("#modelGroups [data-dl]").forEach(b => b.onclick = () => call("/api/models/download", { key: b.dataset.dl }).then(loadModels).catch(e => toast(e.message, true)));
+  $$("#modelGroups [data-req]").forEach(b => b.onclick = () => call("/api/models/download", { key: "required" }).then(loadModels));
+  $$("#modelGroups [data-rm]").forEach(b => b.onclick = async () => {
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Delete from disk?"; setTimeout(loadModels, 3500); return; }
+    await call("/api/models/delete", { key: b.dataset.rm }); loadModels(); refreshState();
+  });
+  clearTimeout(modelPoll);
+  if (r.models.some(m => m.download && !m.download.error && !m.installed)) modelPoll = setTimeout(() => { if ($("#view-models").classList.contains("active")) loadModels(); }, 1000);
+}
+function row(m) {
+  const d = m.download || {}, active = d.total && !d.error && !m.installed;
+  const lic = `<span class="chip ${m.commercial ? "" : "warn"}" title="Licence">${m.license.split(" · ")[0]}${m.commercial ? "" : " · non-commercial"}</span>`;
+  const fit = m.fits ? "" : `<span class="chip warn">Needs ${m.mem_gb} GB memory</span>`;
+  const act = m.installed
+    ? `<span class="state"><svg class="ic"><use href="#i-check"/></svg>Installed</span><button class="btn plain small danger" data-rm="${m.key}">Delete</button>`
+    : active ? `<span class="state">${d.queued && !d.done ? "Waiting…" : `${gb(d.done)} of ${gb(d.total)}`}</span>`
+      : `<button class="btn small" data-dl="${m.key}"><svg class="ic"><use href="#i-download"/></svg>Download</button>`;
+  return `<div class="mrow"><div class="t">${m.title}</div><div class="act">${act}</div><div class="d">${m.info}</div>
+    <div class="chips"><span class="chip">${gb(m.size)}</span>${lic}${fit}</div>
+    ${active ? `<div class="bar"><i style="width:${(d.done / d.total * 100).toFixed(1)}%"></i></div>` : ""}
+    ${d.error ? `<div class="d warn">${d.error}</div>` : ""}</div>`;
+}
+$("#openModels").onclick = () => call("/api/open_folder", { which: "models" });
+$("#setupBtn").onclick = async () => {
+  await call("/api/models/download", { key: "required" });
+  $("#setupBtn").disabled = true; $("#setupBar").classList.remove("hidden");
+  const tick = async () => {
+    const r = await call("/api/models"), req = r.models.filter(m => m.required);
+    const total = req.reduce((a, m) => a + m.size, 0), done = req.reduce((a, m) => a + (m.installed ? m.size : (m.download?.done || 0)), 0);
+    $("#setupBar i").style.width = (done / total * 100) + "%";
+    $("#setupText").textContent = `${gb(done)} of ${gb(total)}`;
+    const err = req.find(m => m.download?.error);
+    if (err) { $("#setupText").textContent = err.download.error; $("#setupBtn").disabled = false; return; }
+    if (req.every(m => m.installed)) { toast("Models ready. Drop a video to start."); refreshState(); return; }
+    setTimeout(tick, 1000);
+  };
+  tick();
+};
+
+// ---------- system ----------
+async function loadSystem() {
+  const r = await call("/api/system"), m = r.memory;
+  const used = m.free_pct == null ? null : 100 - m.free_pct;
+  const bar = $("#memBar"); bar.style.width = (used ?? 0) + "%"; bar.className = used > 85 ? "bad" : used > 70 ? "mid" : "";
+  $("#memText").textContent = `${m.total} GB total${used != null ? ` · ${used}% in use` : ""}${m.swap_gb ? ` · ${m.swap_gb} GB swapped to disk` : ""}`;
+  const warn = [m.vm && "A virtual machine is holding memory. Close it before using the large 14B model.", m.swap_gb > 6 && "Heavy swapping slows swaps down a lot. Free memory, close apps, or use the small model."].filter(Boolean);
+  $("#memWarn").textContent = warn.join(" "); $("#memWarn").classList.toggle("hidden", !warn.length);
+  $("#topList").innerHTML = m.top.map(t => `<tr><td>${t.name}</td><td>${t.mem}</td></tr>`).join("");
+  $("#engText").textContent = r.engine ? "Running." : "Not running. Press Restart engine.";
+  if ($("#view-system").classList.contains("active")) setTimeout(loadSystem, 5000);
+}
+$("#freeBtn").onclick = () => call("/api/engine/free", {}).then(() => { toast("Models unloaded from memory"); loadSystem(); }).catch(e => toast(e.message, true));
+$("#restartBtn").onclick = async () => { setEngine("busy", "Restarting…"); try { await call("/api/engine/restart", {}); toast("Engine restarted"); } catch (e) { toast(e.message, true); } refreshState(); loadSystem(); };
+$("#logsBtn").onclick = () => call("/api/open_folder", { which: "logs" });
+
+// ---------- AI assistant ----------
+function setAi(ai) {
+  if (!ai) return;
+  S.ai = ai;
+  const on = ai.enabled;
+  $("#askSec").classList.toggle("hidden", !on);
+  $("#promptAi").classList.toggle("hidden", !on);
+  $("#suggestBtn").classList.toggle("hidden", !on);
+  $("#checkBtn").hidden = !on;
+  $("#autoCheckRow").classList.toggle("hidden", !on);
+  $("#writeBtn").disabled = !on || !ai.vision; $("#suggestBtn").disabled = !on || !ai.vision;
+  if (!$("#providers").children.length) renderProviders();
+}
+function renderProviders() {
+  const ai = S.ai;
+  $("#providers").innerHTML = ai.providers.map(p => `<button class="prov" role="radio" aria-checked="${p.id === (ai.provider || "")}" data-id="${p.id}"><b>${p.name}</b><small>${p.note}</small></button>`).join("");
+  $$("#providers .prov").forEach(b => b.onclick = () => pickProvider(b.dataset.id));
+  pickProvider(ai.provider || ai.providers[0].id, true);
+}
+function pickProvider(id, initial = false) {
+  const p = S.ai.providers.find(x => x.id === id);
+  $$("#providers .prov").forEach(b => b.setAttribute("aria-checked", b.dataset.id === id));
+  $("#aiModel").value = initial && S.ai.provider === id && S.ai.model ? S.ai.model : p.default_model;
+  $("#aiModels").innerHTML = p.models.map(m => `<option value="${m}">`).join("");
+  $("#aiKeyRow").hidden = !p.needs_key; $("#aiUrlRow").hidden = !p.custom_url;
+  $("#aiUrl").value = initial && S.ai.url ? S.ai.url : (p.base_url || "");
+  $("#aiKeyLink").href = p.key_url || "#"; $("#aiKeyLink").hidden = !p.key_url;
+  $("#aiKey").value = ""; $("#aiKey").placeholder = initial && S.ai.provider === id && S.ai.has_key ? "Saved in your Keychain" : "Paste your API key";
+  $("#aiStatus").textContent = S.ai.enabled && S.ai.provider === id ? `Connected · ${S.ai.vision ? "sees images" : "text only"}` : "";
+  $("#assistant").dataset.provider = id;
+  if (id === "ollama" || id === "custom") localModels(id);
+}
+async function localModels(id) {
+  // what the local server actually has; Ollama with nothing installed gets a hint instead of a dead default
+  try {
+    const { models } = await call("/api/ai/models", { provider: id, url: $("#aiUrl").value.trim() || null });
+    if ($("#assistant").dataset.provider !== id) return;
+    $("#aiModels").innerHTML = models.map(m => `<option value="${m}">`).join("");
+    if (models.length && !models.includes($("#aiModel").value)) $("#aiModel").value = models.find(m => /vl|vision|llava|gemma3|qwen2\.5vl|minicpm/i.test(m)) || models[0];
+    if (!models.length && id === "ollama") $("#aiStatus").textContent = "No models in Ollama yet. In Terminal: ollama pull qwen3-vl";
+  } catch { }
+}
+$("#aiUrl").addEventListener("change", () => { const id = $("#assistant").dataset.provider; if (id === "ollama" || id === "custom") localModels(id); });
+$("#aiSave").onclick = async () => {
+  const id = $("#assistant").dataset.provider;
+  $("#aiStatus").textContent = "Testing…"; $("#aiSave").disabled = true;
+  try {
+    const r = await call("/api/ai/config", { provider: id, model: $("#aiModel").value.trim(), key: $("#aiKey").value.trim() || null, url: $("#aiUrl").value.trim() || null });
+    $("#aiKey").value = ""; S.ai = r.ai; setAi(r.ai); pickProvider(id, true);
+    toast(`Assistant connected: ${r.reply}`);
+  } catch (e) { $("#aiStatus").textContent = ""; toast(e.message, true, 9000); }
+  finally { $("#aiSave").disabled = false; }
+};
+$("#aiOff").onclick = async () => { const r = await call("/api/ai/config", { provider: null }); setAi(r.ai); pickProvider($("#assistant").dataset.provider); toast("Assistant turned off"); };
+
+async function busy(btn, fn) {
+  // swap the icon for a spinner, keep the label so the button doesn't jump
+  const old = btn.innerHTML, ic = btn.querySelector("svg"); btn.disabled = true;
+  if (ic && btn.textContent.trim()) ic.outerHTML = `<span class="spin"></span>`; else btn.innerHTML = `<span class="spin"></span>`;
+  try { return await fn(); } catch (e) { toast(e.message, true, 7000); } finally { btn.disabled = false; btn.innerHTML = old; }
+}
+async function aiWrite(quiet = false) {
+  if (!S.ref) return quiet || toast("Add a reference image first.");
+  return busy($("#writeBtn"), async () => {
+    const r = await call("/api/ai/write", { image: S.cut ? S.cut.path : S.ref.path, frame: S.frame?.path || null, hint: $("#prompt").value.trim() });
+    $("#prompt").value = r.prompt; updateGo();
+  });
+}
+$("#writeBtn").onclick = () => aiWrite();
+$("#improveBtn").onclick = () => {
+  if (!$("#prompt").value.trim()) return toast("Write a few words first, e.g. “red mug”.");
+  busy($("#improveBtn"), async () => {
+    const r = await call("/api/ai/improve", { prompt: $("#prompt").value.trim(), image: S.ref ? (S.cut ? S.cut.path : S.ref.path) : null, frame: S.frame?.path || null });
+    $("#prompt").value = r.prompt; updateGo();
+  });
+};
+$("#suggestBtn").onclick = () => {
+  if (!S.frame) return toast("Add a video first.");
+  busy($("#suggestBtn"), async () => {
+    const r = await call("/api/ai/suggest", { frame: S.frame.path, points: S.points, prompt: $("#prompt").value.trim(), duration: S.video.duration });
+    applySettings(r.settings); toast(r.why || "Settings updated");
+  });
+};
+function applySettings(s = {}) {
+  const set = (id, v) => { if (v == null) return; const el = $("#" + id); el.value = v; el.dispatchEvent(new Event("input")); };
+  set("grow", s.grow); set("feather", s.feather); set("strength", s.strength); set("steps", s.steps);
+  if (s.frames) $(`#lenSeg button[data-f="${[17, 33, 49, 81].reduce((a, b) => Math.abs(b - s.frames) < Math.abs(a - s.frames) ? b : a)}"]`)?.click();
+  if (s.fast != null) $(`#speedSeg button[data-fast="${s.fast ? 1 : 0}"]`).click();
+  if (s.res) $(`#resSeg button[data-res="${s.res}"]`)?.click();
+  if (s.seed_change) $("#dice").click();
+  if (s.prompt) { $("#prompt").value = s.prompt; updateGo(); }
+  estimate();
+}
+$("#askForm").onsubmit = e => {
+  e.preventDefault();
+  const text = $("#askInput").value.trim(); if (!text) return;
+  if (!S.frame) return toast("Add a video first, then ask.");
+  busy($("#askForm button"), async () => {
+    const r = await call("/api/ai/ask", { frame: S.frame.path, text, image: S.ref ? (S.cut ? S.cut.path : S.ref.path) : null });
+    if (r.prompt) { $("#prompt").value = r.prompt; }
+    if (r.points?.length) { S.points = r.points.map(([x, y]) => [x, y, true]); select(); }
+    $("#askNote").textContent = r.note || "Done. Check the selection on the frame.";
+    updateGo();
+  });
+};
+$("#checkBtn").onclick = () => aiCheck(false);
+async function aiCheck(auto) {
+  if (!S.result?.result) return;
+  return busy($("#checkBtn"), async () => {
+    const r = await call("/api/ai/check", { result: S.result.result, image: S.lastArgs?.image || null, prompt: S.lastArgs?.prompt || "", before: S.result.before || null });
+    const v = $("#verdict"); v.classList.remove("hidden");
+    const sc = $("#vScore"); sc.textContent = `${r.score}/10`; sc.className = "score " + (r.score >= 7 ? "good" : r.score >= 5 ? "mid" : "bad");
+    $("#vSummary").textContent = r.summary; $("#vIssues").innerHTML = (r.issues || []).map(i => `<li>${i}</li>`).join("");
+    const canFix = S.lastArgs && r.fixes && Object.keys(r.fixes).length;
+    $("#vApply").classList.toggle("hidden", !canFix);
+    $("#vApply").onclick = () => { applySettings(r.fixes); editMode(); go({ ...args() }); };
+    v.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (auto && canFix && r.score < 6 && !S.autoRetried) { S.autoRetried = true; toast("The assistant is trying again with its fixes…"); applySettings(r.fixes); editMode(); go({ ...args() }); }
+  });
+}
+
+// ---------- start ----------
+refreshState().then(() => { if (S.state && S.state.missing.length) $("#setupSize").textContent = "about 10 GB"; });
+try { if (Notification.permission === "default") setTimeout(() => Notification.requestPermission().catch(() => { }), 4000); } catch { }

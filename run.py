@@ -1,6 +1,6 @@
 """Object swap via ComfyUI (Wan2.1 VACE + SAM2). Starts the engine if it isn't running.
-CLI: .venv/bin/python run.py VIDEO OBJECT_IMAGE "prompt" X,Y [X,Y ...] [--frames 49] [--start 0]
-X,Y = pixel on the object in the first frame, in output-size coords (832x480 landscape / 480x832 portrait).
+CLI: .venv/bin/python run.py VIDEO OBJECT_IMAGE "prompt" X,Y [X,Y ...] [--frames 33] [--start 0] [--quality]
+X,Y = where the object is in the first frame, as fractions (0.5,0.5 = centre).
 X,Y,0 = exclude click (keep that area).
 Check a file for the AI-generated marking: .venv/bin/python run.py check FILE"""
 import json, os, re, shutil, sys, time, urllib.request, argparse, pathlib, subprocess
@@ -12,11 +12,17 @@ LOG = HERE / "logs/comfyui.log"
 PORT = int(os.environ.get("VIDEOSWAP_PORT", 8189))  # not 8188, so a ComfyUI you already run is never touched
 API = f"http://127.0.0.1:{PORT}"
 DEVICE = "mps" if sys.platform == "darwin" else "cuda"  # SAM2; ComfyUI picks its own device
-FPS = 16  # Wan native frame rate; node 1 force_rate
-FAST_LORA = "Wan21_CausVid_14B_T2V_lora_rank32_v2.safetensors"  # models/loras, 14B only
-
-
-RES = {"480p": (832, 480), "720p": (1280, 720)}  # (long side, short side)
+FPS = 16  # Wan native frame rate; both loaders force it
+RES = {"480p": 832 * 480, "720p": 1280 * 720}  # working-size pixel budget; aspect ratio is kept
+MAX_OUT = 1920  # results keep the original resolution up to this long side
+SAM = {"base": "sam2.1_hiera_base_plus.safetensors", "large": "sam2.1_hiera_large.safetensors"}
+# Speed modes per model size: distill LoRA (Apache-2.0) + settings it was tuned for. One pass per step (cfg 1).
+FAST = {  # few-step distill LoRAs, best first (rCM 4 steps beat Self-Forcing 6 steps on speed at equal quality in dev/bench.py)
+    "1.3B": [dict(lora="Wan_2_1_T2V_1_3B_480p_rCM_lora_average_rank_64_bf16.safetensors", steps=4, cfg=1.0, sampler="lcm", scheduler="simple"),
+             dict(lora="Wan2_1_self_forcing_dmd_1_3B_lora_rank_32_fp16.safetensors", steps=6, cfg=1.0, sampler="lcm", scheduler="simple")],
+    "14B": [dict(lora="lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank32_bf16.safetensors", steps=6, cfg=1.0, sampler="lcm", scheduler="simple")]}
+QUALITY = dict(steps=20, cfg=5.0, sampler="uni_pc", scheduler="simple")
+T5 = ["umt5-xxl-encoder-Q5_K_M.gguf", "umt5-xxl-encoder-Q8_0.gguf"]  # first one installed is used
 
 
 def models():
@@ -25,81 +31,178 @@ def models():
     return sorted(set(found), key=lambda n: ("14B" in n, n))
 
 
-def size_for(video, res="480p"):
-    """Portrait videos get the portrait size of the chosen resolution."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation",
-                          "-of", "json", str(video)], capture_output=True, text=True).stdout
-    s = json.loads(out)["streams"][0]
-    w, h = s["width"], s["height"]
-    if any(abs(int(d.get("rotation", 0))) == 90 for d in s.get("side_data_list", [])): w, h = h, w
-    long, short = RES[res]
-    return (short, long) if h > w else (long, short)
+def size_class(model):
+    return "14B" if model and "14B" in model else "1.3B"
 
 
-def first_frame(video, out_png, start=0.0, res="480p"):
-    """Frame at `start` seconds, cropped/scaled exactly like the workflow does, so clicks line up."""
-    w, h = size_for(video, res)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(start), "-i", str(video), "-vf",
-                    f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", "-frames:v", "1", str(out_png)], check=True)
+def probe(video):
+    """Display size (rotation applied), fps, duration, audio."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate:stream_side_data=rotation"
+                          ":format=duration", "-of", "json", str(video)], capture_output=True, text=True).stdout
+    j = json.loads(out)
+    v = next(s for s in j["streams"] if s["codec_type"] == "video")
+    w, h = v["width"], v["height"]
+    if any(abs(int(d.get("rotation", 0))) == 90 for d in v.get("side_data_list", [])): w, h = h, w
+    n, d = (v.get("avg_frame_rate") or "0/1").split("/")
+    return dict(w=w, h=h, fps=float(n) / float(d) if float(d) else 0, duration=float(j["format"].get("duration", 0)),
+                audio=any(s["codec_type"] == "audio" for s in j["streams"]))
+
+
+def work_size(w, h, res="480p"):
+    """Model size: same aspect ratio as the video, ~RES pixels, multiples of 16."""
+    k = (RES[res] / (w * h)) ** 0.5
+    return max(16, round(w * k / 16) * 16), max(16, round(h * k / 16) * 16)
+
+
+def out_size(w, h):
+    """Result size: the original, capped at MAX_OUT on the long side, multiples of 8."""
+    k = min(1, MAX_OUT / max(w, h))
+    return round(w * k / 8) * 8, round(h * k / 8) * 8
+
+
+def frame_at(video, out_png, t=0.0, res="480p"):
+    """Frame at `t` seconds at the model's working size (exactly what SAM2 sees). Returns (w, h)."""
+    p = probe(video)
+    w, h = work_size(p["w"], p["h"], res)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", str(video), "-vf",
+                    f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}", "-frames:v", "1", str(out_png)], check=True)
     return w, h
 
 
-def build(video, image, prompt, points, frames=49, steps=20, seed=42, start=0.0, grow=12,
-          cfg=6.0, strength=1.0, res="480p", model=None, negative_prompt=None, fast=False):
-    """points: (x, y) or (x, y, include: bool). Exclude points keep that area out of the mask."""
-    frames = (frames - 1) // 4 * 4 + 1  # Wan needs 4n+1 frames
-    w, h = size_for(video, res)
+def _pts(points, w, h):
+    """points: (x, y[, include]) in 0..1 of the frame → SAM2 pixel coords (positive, negative)."""
     pts = [(p[0], p[1], p[2] if len(p) > 2 else True) for p in points]
-    pos = [{"x": int(x), "y": int(y)} for x, y, inc in pts if inc]
-    neg = [{"x": int(x), "y": int(y)} for x, y, inc in pts if not inc]
-    if not pos: raise ValueError("Need at least one include click on the object.")
+    to = lambda x, y: {"x": int(min(max(x, 0), 1) * (w - 1)), "y": int(min(max(y, 0), 1) * (h - 1))}
+    return [to(x, y) for x, y, inc in pts if inc], [to(x, y) for x, y, inc in pts if not inc]
+
+
+def _put(src, name):
+    """Copy an input into ComfyUI/input under a fixed name; returns that name."""
+    dst = ROOT / "input" / (name + pathlib.Path(src).suffix.lower())
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if pathlib.Path(src).resolve() != dst.resolve(): shutil.copy(src, dst)
+    return dst.name
+
+
+def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, strength=1.0, res="480p", model=None,
+          negative_prompt=None, fast=True, steps=None, cfg=None, sam="base", feather=6, cache=False):
+    """Swap workflow. points: (x, y[, include]) in 0..1 of the frame. fast: distill LoRA if installed, else quality settings."""
+    frames = max(5, (int(frames) - 1) // 4 * 4 + 1)  # Wan needs 4n+1 frames
+    p = probe(video)
+    w, h = work_size(p["w"], p["h"], res)
+    ow, oh = out_size(p["w"], p["h"])
+    pos, neg = _pts(points, w, h)
+    if not pos: raise ValueError("Tap at least once on the object to replace.")
+    model = model or (models() or ["wan2.1_vace_1.3B_fp16.safetensors"])[0]
     wf = json.load(open(HERE / "object_swap_api.json"))
-    vname, iname = "swap_in" + pathlib.Path(video).suffix, "swap_obj" + pathlib.Path(image).suffix
-    for src, name in ((video, vname), (image, iname)):
-        if pathlib.Path(src).resolve() != (ROOT / "input" / name).resolve(): shutil.copy(src, ROOT / "input" / name)
-    wf["1"]["inputs"].update(video=vname, custom_width=w, custom_height=h, frame_load_cap=frames, skip_first_frames=round(start * FPS))
-    wf["2"]["inputs"]["image"] = iname
+    vname = _put(video, "swap_in")
+    skip = round(start * FPS)
+    for k, (ww, hh) in (("1", (w, h)), ("21", (ow, oh))):
+        wf[k]["inputs"].update(video=vname, custom_width=ww, custom_height=hh, frame_load_cap=frames, skip_first_frames=skip)
+    if not p["audio"]: wf["19"]["inputs"].pop("audio")
+    wf["2"]["inputs"]["image"] = _put(image, "swap_obj")
     wf["3"]["inputs"].update(coordinates=json.dumps(pos), neg_coordinates=json.dumps(neg), width=w, height=h)
     if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]  # only when present: SAM2 node crashes on an empty list
-    wf["4"]["inputs"]["device"] = DEVICE
-    wf["6"]["inputs"]["expand"] = grow
+    wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))
+    wf["6"]["inputs"]["expand"] = int(grow)
+    wf["23"]["inputs"].update(expand=int(grow) + 4, blur_radius=float(feather))
     wf["7"]["inputs"].update(width=w, height=h)
+    for k in ("22", "25"): wf[k]["inputs"].update(width=ow, height=oh)
+    wf["11"]["inputs"]["clip_name"] = next((t for t in T5 if (ROOT / "models/text_encoders" / t).exists()), T5[0])
     wf["12"]["inputs"]["text"] = prompt
     if negative_prompt: wf["13"]["inputs"]["text"] = negative_prompt
-    wf["15"]["inputs"].update(width=w, height=h, length=frames, strength=strength)
-    wf["16"]["inputs"].update(steps=steps, seed=seed, cfg=cfg)
-    if model:
-        wf["9"] = ({"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": model}} if model.endswith(".gguf")
-                   else {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}})
-    if fast and model and "14B" in model:  # CausVid distill LoRA: few steps, cfg 1 (one pass per step instead of two)
-        wf["50"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["9", 0], "lora_name": FAST_LORA, "strength_model": 1.0}}
-        wf["10"]["inputs"]["model"] = ["50", 0]
-        wf["16"]["inputs"]["cfg"] = 1.0
+    wf["15"]["inputs"].update(width=w, height=h, length=frames, strength=float(strength))
+    wf["9"] = ({"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": model}} if model.endswith(".gguf")
+               else {"class_type": "UNETLoader", "inputs": {"unet_name": model, "weight_dtype": "default"}})
+    mode = (fast and fast_mode(model)) or QUALITY
+    src = ["9", 0]
+    if mode is not QUALITY:
+        wf["50"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": src, "lora_name": mode["lora"], "strength_model": 1.0}}
+        src = ["50", 0]
+    if cache:  # EasyCache: skips steps whose output barely changes (quality-mode speedup)
+        wf["51"] = {"class_type": "EasyCache", "inputs": {"model": src, "reuse_threshold": 0.2, "start_percent": 0.15, "end_percent": 0.95,
+                                                          "verbose": False}}
+        src = ["51", 0]
+    wf["10"]["inputs"]["model"] = src
+    wf["16"]["inputs"].update(seed=int(seed), steps=int(steps or mode["steps"]), cfg=float(cfg if cfg is not None else mode["cfg"]),
+                              sampler_name=mode["sampler"], scheduler=mode["scheduler"])
     return wf
 
 
-def select_preview(png, points):
-    """Instant 'tap to select': SAM2 mask for one frame from the clicks. Returns the mask PNG path."""
-    pos = [{"x": int(x), "y": int(y)} for x, y, inc in points if inc]
-    neg = [{"x": int(x), "y": int(y)} for x, y, inc in points if not inc]
-    shutil.copy(png, ROOT / "input" / "swap_frame.png")
-    w, h = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(png)],
-                          capture_output=True, text=True).stdout.strip().split(",")
-    wf = {"1": {"class_type": "LoadImage", "inputs": {"image": "swap_frame.png"}},
+def fast_mode(model):
+    """The best installed fast mode for this model, or None."""
+    return next((m for m in FAST[size_class(model)] if lora_installed(m["lora"])), None)
+
+
+def lora_installed(name):
+    return (ROOT / "models" / "loras" / name).exists()
+
+
+def _sam_mask(png, points, sam="base"):
+    """SAM2 mask (PNG path, white = selected) for one image from 0..1 points."""
+    from PIL import Image
+    w, h = Image.open(png).size
+    pos, neg = _pts(points, w, h)
+    name = _put(png, "swap_frame")
+    wf = {"1": {"class_type": "LoadImage", "inputs": {"image": name}},
           "3": {"class_type": "PointsEditor", "inputs": {"points_store": "{}", "coordinates": json.dumps(pos), "neg_coordinates": json.dumps(neg),
-                "bbox_store": "{}", "bboxes": "[]", "bbox_format": "xyxy", "width": int(w), "height": int(h), "normalize": False}},
-          "4": {"class_type": "DownloadAndLoadSAM2Model", "inputs": {"model": "sam2.1_hiera_base_plus.safetensors", "segmentor": "single_image",
+                "bbox_store": "{}", "bboxes": "[]", "bbox_format": "xyxy", "width": w, "height": h, "normalize": False}},
+          "4": {"class_type": "DownloadAndLoadSAM2Model", "inputs": {"model": SAM.get(sam, SAM["base"]), "segmentor": "single_image",
                 "device": DEVICE, "precision": "fp32"}},
           "5": {"class_type": "Sam2Segmentation", "inputs": {"sam2_model": ["4", 0], "image": ["1", 0], "keep_model_loaded": True,
                 "coordinates_positive": ["3", 0]}},
           "6": {"class_type": "MaskToImage", "inputs": {"mask": ["5", 0]}},
           "7": {"class_type": "PreviewImage", "inputs": {"images": ["6", 0]}}}
     if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]
-    gen = run(wf, poll=0.2)
+    gen = run(wf, poll=0.1)
     try:
         while True: next(gen)
     except StopIteration as done:
         return done.value["images"][0]
+
+
+def _ancestors(wf, node):
+    keep, todo = set(), [node]
+    while todo:
+        n = todo.pop()
+        if n in keep: continue
+        keep.add(n)
+        todo += [v[0] for v in wf[n]["inputs"].values() if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)]
+    return {k: wf[k] for k in keep}
+
+
+def track_preview(video, frame_png, points, frames=33, start=0.0, res="480p", grow=12, sam="base"):
+    """Run only the tracking part of the swap (SAM 2 over the whole segment): a video where gray marks what will be replaced.
+    Takes seconds instead of minutes, so the selection can be checked before generating."""
+    wf = _ancestors(build(video, frame_png, "preview", points, frames=frames, start=start, grow=grow, res=res, sam=sam), "20")
+    gen = run(wf, poll=0.3)
+    try:
+        while True: next(gen)
+    except StopIteration as done:
+        return done.value["mask_check"]
+
+
+def select_preview(png, points, sam="base"):
+    """Instant 'tap to select' on a frame. Returns the mask PNG path."""
+    return _sam_mask(png, points, sam)
+
+
+def cutout(image, points, out_png, sam="base", pad=0.12):
+    """Reference cleanup: keep only the tapped object, on white, cropped around it (VACE likes clean references)."""
+    from PIL import Image, ImageFilter
+    im = Image.open(image).convert("RGB")
+    src = pathlib.Path(out_png).with_suffix(".src.png"); im.save(src)
+    m = Image.open(_sam_mask(src, points, sam)).convert("L").resize(im.size).filter(ImageFilter.GaussianBlur(1))
+    box = m.point(lambda v: 255 if v > 127 else 0).getbbox()
+    if not box: raise ValueError("Nothing selected in the reference image. Tap on the object.")
+    out = Image.composite(im, Image.new("RGB", im.size, "white"), m)
+    x0, y0, x1, y1 = box
+    p = int(max(x1 - x0, y1 - y0) * pad)
+    side = max(x1 - x0, y1 - y0) + 2 * p
+    canvas = Image.new("RGB", (side, side), "white")  # square, object centred
+    canvas.paste(out.crop((x0, y0, x1, y1)), ((side - (x1 - x0)) // 2, (side - (y1 - y0)) // 2))
+    canvas.save(out_png)
+    return out_png
 
 
 def _signer():
@@ -179,17 +282,25 @@ def stop_comfy():
         time.sleep(0.5)
 
 
-def progress():
-    """Latest progress bar from ComfyUI's log, e.g. 'Generating · step 2/6 · 298s/step · ~20 min left'."""
+def status():
+    """Live progress parsed from the engine log: {phase, step, steps, per_step, left} or {} when idle."""
     try: entries = json.load(urllib.request.urlopen(API + "/internal/logs/raw", timeout=3))["entries"]
-    except Exception: return ""
+    except Exception: return {}
     text = "".join(e["m"] for e in entries[-40:]).replace("\r", "\n")
     bars = re.findall(r"(propagate in video|Processing Images)?:?\s*\d+%\|[^|]*\|\s*(\d+)/(\d+) \[[\d:]+<([\d:?]+),\s*([\d.?]+)(s/it|it/s)", text)
-    if not bars: return ""
+    if not bars: return {}
     label, n, m, left, rate, unit = bars[-1]
-    per = float(rate) if unit == "s/it" else 1 / float(rate) if rate not in ("?", "0") else 0
-    phase = "Tracking the object" if label else "Generating"
-    return f"{phase} · step {n}/{m} · {per:.0f}s/step · ~{left} left"
+    per = float(rate) if unit == "s/it" else 1 / float(rate) if rate not in ("?", "0") and float(rate) else 0
+    secs = sum(int(x) * 60 ** i for i, x in enumerate(reversed(left.split(":")))) if "?" not in left else None
+    return dict(phase="Tracking the object" if label else "Generating", step=int(n), steps=int(m), per_step=per, left=secs)
+
+
+def progress():
+    """One-line progress, e.g. 'Generating · step 2/6 · 30s/step · ~2:00 left'."""
+    s = status()
+    if not s: return ""
+    left = f" · ~{s['left'] // 60}:{s['left'] % 60:02d} left" if s["left"] is not None else ""
+    return f"{s['phase']} · step {s['step']}/{s['steps']} · {s['per_step']:.0f}s/step{left}"
 
 
 def run(wf, poll=5):
@@ -218,15 +329,21 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["check"]:  # run.py check FILE...: is it marked as AI-generated?
         for f in sys.argv[2:]: print(("AI-generated (Video Swap Content Credentials)" if is_marked(f) else "no Video Swap marking"), "·", f)
         sys.exit()
-    p = argparse.ArgumentParser(); p.add_argument("video"); p.add_argument("image"); p.add_argument("prompt"); p.add_argument("points", nargs="+")
-    p.add_argument("--frames", type=int, default=49); p.add_argument("--steps", type=int, default=20)
-    p.add_argument("--seed", type=int, default=42); p.add_argument("--start", type=float, default=0.0)
+    p = argparse.ArgumentParser(description="Swap an object in a video. Points are fractions of the frame: 0.5,0.5 = centre; add ,0 to exclude.")
+    p.add_argument("video"); p.add_argument("image"); p.add_argument("prompt"); p.add_argument("points", nargs="+")
+    p.add_argument("--frames", type=int, default=33); p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--start", type=float, default=0.0); p.add_argument("--res", default="480p", choices=list(RES))
+    p.add_argument("--model"); p.add_argument("--quality", action="store_true", help="no speed LoRA: slower, 20 steps")
+    p.add_argument("--steps", type=int); p.add_argument("--grow", type=int, default=12); p.add_argument("--cache", action="store_true")
     a = p.parse_args()
+    pts = [(float(s.split(",")[0]), float(s.split(",")[1]), s.count(",") < 2 or s.split(",")[2] != "0") for s in a.points]
     start_comfy()
-    gen = run(build(a.video, a.image, a.prompt, [(*map(int, s.split(",")[:2]), s.count(",") < 2 or s.split(",")[2] != "0") for s in a.points], a.frames, a.steps, a.seed, a.start))
+    t0 = time.time()
+    gen = run(build(a.video, a.image, a.prompt, pts, a.frames, a.seed, a.start, a.grow, res=a.res, model=a.model,
+                    fast=not a.quality, steps=a.steps, cache=a.cache))
     try:
         while True: print(f"\r{next(gen):.0f}s  {progress()}      ", end="", flush=True)
     except StopIteration as done:
-        print("\n" + json.dumps(done.value, indent=1))
+        print(f"\n{time.time() - t0:.0f}s total\n" + json.dumps(done.value, indent=1))
     except RuntimeError as e:
         sys.exit(f"\n{e}")

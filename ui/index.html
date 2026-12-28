@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Video Swap</title>
+<link rel="icon" href="/ui/icon.svg">
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></symbol>
+    <symbol id="i-clear" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20L15 9"/><path d="M14 4v3M20 10h-3M18.5 5.5l-2 2"/><path d="M13.5 7.5l3 3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-retake" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/></symbol>
+    <symbol id="i-chain" viewBox="0 0 24 24"><path d="M5 12h11M12 7l5 5-5 5"/><path d="M19 5v14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 2.5v3.5M15 2.5v3.5M9 18v3.5M15 18v3.5M2.5 9h3.5M2.5 15h3.5M18 9h3.5M18 15h3.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="brand"><img src="/ui/icon.svg" alt="" width="22" height="22"><span>Video Swap</span></div>
+  <nav class="tabs" aria-label="Sections">
+    <button class="tab active" data-view="create">Create</button>
+    <button class="tab" data-view="library">Library</button>
+    <button class="tab" data-view="models">Models</button>
+    <button class="tab" data-view="system">System</button>
+  </nav>
+  <button class="pill" id="enginePill" title="AI engine status — open System"><span class="dot" id="engineDot"></span><span id="engineText">Starting…</span></button>
+</header>
+
+<main>
+  <!-- CREATE -->
+  <section class="view active" id="view-create">
+    <div class="stage-col">
+      <div class="tools" id="editTools">
+        <div class="seg" id="modeSeg" role="group" aria-label="Tap mode">
+          <button class="active" data-mode="add" title="Tap to add to the selection"><svg class="ic"><use href="#i-plus"/></svg>Select</button>
+          <button data-mode="remove" title="Tap to remove from the selection (or hold ⌥ while tapping)"><svg class="ic"><use href="#i-minus"/></svg>Exclude</button>
+        </div>
+        <button class="btn plain" id="undoBtn" title="Undo last tap (⌘Z)" disabled><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
+        <button class="btn plain" id="clearBtn" disabled><svg class="ic"><use href="#i-clear"/></svg>Clear</button>
+        <button class="btn plain" id="trackBtn" disabled title="See how the selection follows the object through the clip (takes seconds)"><svg class="ic"><use href="#i-play"/></svg>Preview tracking</button>
+        <span class="grow"></span>
+        <span class="meta" id="clipMeta"></span>
+        <button class="btn plain" id="replaceVideo" hidden><svg class="ic"><use href="#i-film"/></svg>Change video</button>
+      </div>
+
+      <div class="tools hidden" id="resultTools">
+        <div class="seg" id="viewSeg" role="group" aria-label="Result view">
+          <button class="active" data-show="compare">Compare</button>
+          <button data-show="result">Result</button>
+          <button data-show="mask">Mask</button>
+        </div>
+        <span class="badge" id="markedBadge" hidden title="Saved with C2PA Content Credentials that label it as AI-generated"><svg class="ic"><use href="#i-check"/></svg>Marked as AI-generated</span>
+        <span class="grow"></span>
+        <button class="btn plain" id="checkBtn" hidden><svg class="ic"><use href="#i-sparkle"/></svg>Check with AI</button>
+        <button class="btn plain" id="againBtn" title="Same settings, new seed"><svg class="ic"><use href="#i-retake"/></svg>Another take</button>
+        <button class="btn plain" id="reuseBtn" title="Swap something else in this result"><svg class="ic"><use href="#i-chain"/></svg>Swap more</button>
+        <button class="btn plain" id="revealBtn"><svg class="ic"><use href="#i-folder"/></svg>Show in Finder</button>
+        <button class="btn accent" id="editBtn">Done</button>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="setup hidden" id="setupCard">
+          <svg class="big-ic"><use href="#i-download"/></svg>
+          <h2>Download the AI models</h2>
+          <p>Video Swap runs entirely on this computer. It needs <b id="setupSize">about 10 GB</b> of models, downloaded once from Hugging Face.</p>
+          <button class="btn accent big" id="setupBtn">Download essentials</button>
+          <div class="bar hidden" id="setupBar"><i></i></div>
+          <p class="sub" id="setupText"></p>
+        </div>
+
+        <label class="drop" id="videoDrop">
+          <input type="file" accept="video/*" id="videoInput" hidden>
+          <svg class="big-ic"><use href="#i-film"/></svg>
+          <h2>Drop a video to start</h2>
+          <p>or <span class="link">choose a file</span>. Short shots of 2–5 seconds work best.</p>
+        </label>
+
+        <div class="viewport hidden" id="viewport">
+          <video id="video" playsinline muted preload="auto"></video>
+          <canvas id="overlay"></canvas>
+          <div class="hint" id="stageHint">Tap the object you want to replace</div>
+          <div class="busy hidden" id="selSpin"><span class="spin"></span>Selecting…</div>
+          <div class="compare hidden" id="compare">
+            <video id="before" playsinline muted loop></video>
+            <div class="after-wrap" id="afterWrap"><video id="after" playsinline loop></video></div>
+            <div class="handle" id="handle" role="slider" aria-label="Before and after" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span></span></div>
+            <div class="tag left">Before</div><div class="tag right">After</div>
+            <div class="track-note hidden" id="trackNote"><span>Gray shows what will be replaced in each frame</span>
+              <button class="btn small" id="closeTrack">Close preview</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="timeline hidden" id="timeline">
+        <button class="icon-btn" id="playBtn" title="Play (Space)" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
+        <div class="track" id="track" title="Drag to choose where the swap starts">
+          <div class="strip" id="strip"></div>
+          <div class="seg-range" id="segRange"></div>
+          <div class="playhead" id="playhead"></div>
+        </div>
+        <span class="time" id="timeText">0:00.0</span>
+      </div>
+    </div>
+
+    <aside class="inspector" id="inspector">
+      <div class="scroll">
+        <section class="sec ai-ask hidden" id="askSec">
+          <form class="ask" id="askForm">
+            <svg class="ic"><use href="#i-sparkle"/></svg>
+            <input id="askInput" placeholder="Tell the assistant what to swap…" autocomplete="off" aria-label="Ask the assistant">
+            <button class="icon-btn" title="Ask" aria-label="Ask"><svg class="ic"><use href="#i-send"/></svg></button>
+          </form>
+          <p class="sub" id="askNote">e.g. “replace the mug with a small succulent in a clay pot”</p>
+        </section>
+
+        <section class="sec">
+          <h3>New object</h3>
+          <label class="drop small" id="imgDrop">
+            <input type="file" accept="image/*" id="imgInput" hidden>
+            <svg class="ic lg"><use href="#i-image"/></svg>
+            <span><b>Add a reference image</b><br><span class="sub">A clear photo of the new object</span></span>
+          </label>
+          <div class="ref hidden" id="ref">
+            <div class="ref-img" id="refBox"><canvas id="refOverlay"></canvas><div class="busy hidden" id="refSpin"><span class="spin"></span></div></div>
+            <div class="ref-side">
+              <label class="switch"><input type="checkbox" id="isolate"><span class="knob"></span>Isolate object</label>
+              <p class="sub" id="isolateHint">Removes the background so only the object guides the swap.</p>
+              <button class="btn plain small" id="refChange">Replace image</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <div class="sec-h"><h3>Describe it</h3>
+            <span class="ai-btns hidden" id="promptAi">
+              <button class="btn plain small" id="writeBtn" title="Look at the reference image and write the description"><svg class="ic"><use href="#i-sparkle"/></svg>Write</button>
+              <button class="btn plain small" id="improveBtn" title="Make your description more detailed"><svg class="ic"><use href="#i-wand"/></svg>Improve</button>
+            </span></div>
+          <textarea id="prompt" rows="3" placeholder="A red ceramic coffee mug with a white handle, on the table, soft daylight"></textarea>
+          <p class="sub">What it is, how it looks, and how it sits in the scene.</p>
+        </section>
+
+        <section class="sec">
+          <div class="sec-h"><h3>Clip and quality</h3>
+            <button class="btn plain small hidden" id="suggestBtn" title="Let the assistant pick settings for this shot"><svg class="ic"><use href="#i-sparkle"/></svg>Suggest</button></div>
+          <div class="row"><span class="lbl">Length</span>
+            <div class="seg" id="lenSeg"><button data-f="17">1 s</button><button class="active" data-f="33">2 s</button><button data-f="49">3 s</button><button data-f="81">5 s</button></div></div>
+          <div class="row"><span class="lbl">Mode</span>
+            <div class="seg" id="speedSeg"><button class="active" data-fast="1">Fast</button><button data-fast="0">Best quality</button></div></div>
+          <div class="row"><span class="lbl">Detail</span>
+            <div class="seg" id="resSeg"><button class="active" data-res="480p">Standard</button><button data-res="720p">High</button></div></div>
+          <div class="row"><span class="lbl">Model</span><select id="model" aria-label="Model"></select></div>
+          <details class="adv" id="adv">
+            <summary>Advanced</summary>
+            <div class="field"><label for="grow">Selection margin<output id="growOut">12 px</output></label><input type="range" id="grow" min="0" max="60" value="12">
+              <p class="sub">Raise it if edges of the old object remain.</p></div>
+            <div class="field"><label for="feather">Edge softness<output id="featherOut">6</output></label><input type="range" id="feather" min="0" max="30" value="6"></div>
+            <div class="field"><label for="strength">Follow the reference<output id="strengthOut">1.00</output></label><input type="range" id="strength" min="0.5" max="1.5" step="0.05" value="1"></div>
+            <div class="field"><label for="steps">Steps<output id="stepsOut">Auto</output></label><input type="range" id="steps" min="0" max="40" value="0"></div>
+            <div class="field"><label for="seed">Seed</label><div class="inline"><input type="number" id="seed" value="42"><button class="icon-btn" id="dice" title="Random seed" aria-label="Random seed"><svg class="ic"><use href="#i-dice"/></svg></button></div></div>
+            <label class="switch"><input type="checkbox" id="samLarge"><span class="knob"></span>Precise selection</label>
+            <label class="switch"><input type="checkbox" id="cache"><span class="knob"></span>Speed cache in Best quality</label>
+            <label class="switch hidden" id="autoCheckRow"><input type="checkbox" id="autoCheck"><span class="knob"></span>Check results with AI and retry once</label>
+            <div class="field"><label for="negative">Avoid</label><textarea id="negative" rows="2"></textarea></div>
+          </details>
+        </section>
+
+        <section class="sec verdict hidden" id="verdict">
+          <div class="sec-h"><h3>Assistant’s check</h3><span class="score" id="vScore"></span></div>
+          <p id="vSummary"></p>
+          <ul id="vIssues"></ul>
+          <button class="btn accent wide hidden" id="vApply">Apply fixes and swap again</button>
+        </section>
+      </div>
+
+      <footer class="go" id="goBar">
+        <div class="est" id="est">Add a video to begin</div>
+        <button class="btn accent big wide" id="goBtn" disabled>Swap</button>
+      </footer>
+
+      <footer class="progress hidden" id="progress">
+        <ol class="route" id="route"><li data-p="prep">Prepare</li><li data-p="track">Track</li><li data-p="gen">Generate</li><li data-p="fin">Finish</li></ol>
+        <div class="bar"><i id="progBar"></i></div>
+        <div class="prog-line"><b id="progText">Starting…</b><span id="progTime"></span></div>
+        <button class="btn plain small" id="cancelBtn">Cancel</button>
+      </footer>
+    </aside>
+  </section>
+
+  <!-- LIBRARY -->
+  <section class="view" id="view-library">
+    <div class="page">
+      <div class="page-h"><h1>Library</h1><span class="grow"></span><button class="btn plain" id="openResults"><svg class="ic"><use href="#i-folder"/></svg>Open folder</button></div>
+      <div class="grid" id="libGrid"></div>
+      <div class="empty hidden" id="libEmpty"><svg class="big-ic"><use href="#i-film"/></svg><p>Your swaps will appear here.</p></div>
+    </div>
+  </section>
+
+  <!-- MODELS -->
+  <section class="view" id="view-models">
+    <div class="page">
+      <div class="page-h"><h1>Models</h1><span class="sub" id="machine"></span><span class="grow"></span><button class="btn plain" id="openModels"><svg class="ic"><use href="#i-folder"/></svg>Open folder</button></div>
+      <div id="modelGroups"></div>
+
+      <h2 class="group-h">AI assistant <span class="sub">optional</span></h2>
+      <div class="assistant" id="assistant">
+        <p class="sub">Connect a language model to write descriptions, improve them, suggest settings, find what to swap and check results.
+          Frames and reference images go to the provider you choose. Ollama keeps everything on this computer.</p>
+        <div class="providers" id="providers" role="radiogroup" aria-label="Provider"></div>
+        <div class="row"><label class="lbl" for="aiModel">Model</label><input id="aiModel" list="aiModels" autocomplete="off"><datalist id="aiModels"></datalist></div>
+        <div class="row" id="aiKeyRow"><label class="lbl" for="aiKey">API key</label><input id="aiKey" type="password" autocomplete="off" placeholder="Stored in your Keychain">
+          <a class="link small" id="aiKeyLink" target="_blank" rel="noopener">Get a key</a></div>
+        <div class="row" id="aiUrlRow" hidden><label class="lbl" for="aiUrl">Address</label><input id="aiUrl" autocomplete="off"></div>
+        <div class="btns"><button class="btn accent" id="aiSave">Save and test</button><button class="btn plain" id="aiOff">Turn off</button><span class="sub" id="aiStatus"></span></div>
+      </div>
+      <p class="sub foot">Each video model is downloaded from its authors' Hugging Face repository, pinned to an exact version and checked (sha256). Models keep their own licences: check them before commercial use.</p>
+    </div>
+  </section>
+
+  <!-- SYSTEM -->
+  <section class="view" id="view-system">
+    <div class="page narrow">
+      <div class="page-h"><h1>System</h1></div>
+      <div class="panel">
+        <h2>Memory</h2>
+        <div class="gauge" aria-hidden="true"><i id="memBar"></i></div>
+        <p id="memText"></p>
+        <p class="warn hidden" id="memWarn"></p>
+        <table class="top-list"><tbody id="topList"></tbody></table>
+      </div>
+      <div class="panel">
+        <h2>AI engine</h2>
+        <p id="engText"></p>
+        <div class="btns"><button class="btn" id="freeBtn">Free memory</button><button class="btn" id="restartBtn">Restart engine</button><button class="btn plain" id="logsBtn"><svg class="ic"><use href="#i-folder"/></svg>Logs</button></div>
+        <p class="sub">The engine (ComfyUI) runs only on this computer, at 127.0.0.1. It starts with Video Swap and stops when you quit.</p>
+      </div>
+      <div class="panel">
+        <h2>About</h2>
+        <p>Video Swap <span id="ver"></span> is free software under the GNU GPL v3, provided without warranty. Results carry C2PA Content Credentials marking them as AI-generated. You are responsible for how you use it and what you publish.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="modal hidden" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="sheet">
+    <img src="/ui/icon.svg" class="sheet-icon" alt="" width="56" height="56">
+    <h2 id="gateTitle">Before you start</h2>
+    <p>Video Swap edits videos with AI, entirely on your computer. <b>You are fully responsible for what you make with it and how you use it.</b></p>
+    <ul>
+      <li>Only use footage and images you have the right to use.</li>
+      <li>Don't use it to deceive, defraud, harass or impersonate anyone, or to make sexual or intimate content of real people without their consent.</li>
+      <li>Follow the law where you live and publish. Many places require you to disclose AI-altered video.</li>
+    </ul>
+    <p class="sub">Every result is saved with Content Credentials (C2PA) that label it as AI-generated. The software comes with no warranty (GPL-3.0).</p>
+    <button class="btn accent big wide" id="acceptBtn">I understand and accept</button>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/ui/app.js"></script>
+</body>
+</html>

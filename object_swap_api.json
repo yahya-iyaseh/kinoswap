@@ -2,11 +2,27 @@
  "1": {
   "class_type": "VHS_LoadVideo",
   "inputs": {
-   "video": "test_video.mp4",
-   "force_rate": 16,
+   "video": "swap_in.mp4",
    "custom_width": 832,
    "custom_height": 480,
-   "frame_load_cap": 49,
+   "force_rate": 16,
+   "frame_load_cap": 33,
+   "skip_first_frames": 0,
+   "select_every_nth": 1,
+   "format": "None"
+  },
+  "_meta": {
+   "title": "VHS_LoadVideo"
+  }
+ },
+ "21": {
+  "class_type": "VHS_LoadVideo",
+  "inputs": {
+   "video": "swap_in.mp4",
+   "custom_width": 1920,
+   "custom_height": 1080,
+   "force_rate": 16,
+   "frame_load_cap": 33,
    "skip_first_frames": 0,
    "select_every_nth": 1,
    "format": "None"
@@ -18,7 +34,7 @@
  "2": {
   "class_type": "LoadImage",
   "inputs": {
-   "image": "test_object.png"
+   "image": "swap_obj.png"
   },
   "_meta": {
    "title": "LoadImage"
@@ -168,7 +184,7 @@
     "11",
     0
    ],
-   "text": "DESCRIBE THE NEW OBJECT HERE, e.g. a red ceramic coffee mug on the table, natural lighting"
+   "text": "DESCRIBE THE NEW OBJECT HERE"
   },
   "_meta": {
    "title": "CLIPTextEncode"
@@ -213,7 +229,7 @@
    ],
    "width": 832,
    "height": 480,
-   "length": 49,
+   "length": 33,
    "batch_size": 1,
    "strength": 1.0,
    "control_video": [
@@ -241,7 +257,7 @@
     0
    ],
    "seed": 42,
-   "steps": 20,
+   "steps": 12,
    "cfg": 6.0,
    "sampler_name": "uni_pc",
    "scheduler": "simple",
@@ -295,20 +311,123 @@
    "title": "VAEDecode"
   }
  },
+ "22": {
+  "class_type": "ImageScale",
+  "inputs": {
+   "image": [
+    "18",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "width": 1920,
+   "height": 1080,
+   "crop": "disabled"
+  },
+  "_meta": {
+   "title": "ImageScale"
+  }
+ },
+ "23": {
+  "class_type": "GrowMaskWithBlur",
+  "inputs": {
+   "mask": [
+    "5",
+    0
+   ],
+   "expand": 16,
+   "incremental_expandrate": 0.0,
+   "tapered_corners": true,
+   "flip_input": false,
+   "blur_radius": 6.0,
+   "lerp_alpha": 1.0,
+   "decay_factor": 1.0
+  },
+  "_meta": {
+   "title": "GrowMaskWithBlur"
+  }
+ },
+ "24": {
+  "class_type": "MaskToImage",
+  "inputs": {
+   "mask": [
+    "23",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "MaskToImage"
+  }
+ },
+ "25": {
+  "class_type": "ImageScale",
+  "inputs": {
+   "image": [
+    "24",
+    0
+   ],
+   "upscale_method": "bilinear",
+   "width": 1920,
+   "height": 1080,
+   "crop": "disabled"
+  },
+  "_meta": {
+   "title": "ImageScale"
+  }
+ },
+ "26": {
+  "class_type": "ImageToMask",
+  "inputs": {
+   "image": [
+    "25",
+    0
+   ],
+   "channel": "red"
+  },
+  "_meta": {
+   "title": "ImageToMask"
+  }
+ },
+ "27": {
+  "class_type": "ImageCompositeMasked",
+  "inputs": {
+   "destination": [
+    "21",
+    0
+   ],
+   "source": [
+    "22",
+    0
+   ],
+   "x": 0,
+   "y": 0,
+   "resize_source": false,
+   "mask": [
+    "26",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "ImageCompositeMasked"
+  }
+ },
  "19": {
   "class_type": "VHS_VideoCombine",
   "inputs": {
    "images": [
-    "18",
+    "27",
     0
+   ],
+   "audio": [
+    "21",
+    2
    ],
    "frame_rate": 16,
    "loop_count": 0,
    "filename_prefix": "swap/result",
    "format": "video/h264-mp4",
    "pix_fmt": "yuv420p",
-   "crf": 19,
-   "save_metadata": true,
+   "crf": 17,
+   "save_metadata": false,
    "trim_to_audio": false,
    "pingpong": false,
    "save_output": true
@@ -329,7 +448,7 @@
    "filename_prefix": "swap/mask_check",
    "format": "video/h264-mp4",
    "pix_fmt": "yuv420p",
-   "crf": 19,
+   "crf": 23,
    "save_metadata": false,
    "trim_to_audio": false,
    "pingpong": false,
