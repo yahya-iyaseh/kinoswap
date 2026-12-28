@@ -1,0 +1,91 @@
+"""Model catalog: each file pinned to a Hugging Face commit and sha256, with its licence and memory needs."""
+import hashlib, os, shutil, urllib.request
+from run import ROOT
+
+M = lambda **kw: kw
+CATALOG = [
+    M(key="vace13", title="Swap model · small (Wan2.1 VACE 1.3B)", info="Fast, 480p. The everyday model.", required=True,
+      repo="Comfy-Org/Wan-2.1", rev="ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+      file="split_files/diffusion_models/wan2.1_vace_1.3B_fp16.safetensors", folder="diffusion_models", size=4309519800,
+      sha256="640ccc0577e6a5d4bb15cd91b11b699ef914fc55f126c5a1c544e152130784f2", license="Apache-2.0", mem_gb=16),
+    M(key="vace14", title="Swap model · large (Wan2.1 VACE 14B, 4-bit)", info="Much better on complex objects; very slow.", required=False,
+      repo="QuantStack/Wan2.1_14B_VACE-GGUF", rev="18432c8dcafd3170bc92ba933510b3bad440f3fe",
+      file="Wan2.1_14B_VACE-Q4_K_M.gguf", folder="unet", size=11639453600,
+      sha256="d03b2280e996172e55d91e8c41cc8a0c28fd89afc6ddbdb0572caa97fd8cc5a6", license="Apache-2.0", mem_gb=24),
+    M(key="causvid", title="Fast mode add-on for 14B (CausVid LoRA)", info="Lets the 14B model work in ~6 steps.", required=False,
+      repo="Kijai/WanVideo_comfy", rev="8260d429d19fd7a72304cad059160b95d843913f",
+      file="Wan21_CausVid_14B_T2V_lora_rank32_v2.safetensors", folder="loras", size=204551064,
+      sha256="3d6853cb7e7e9d6d35fb6c7163a85dab98e6c91d1341e8a3cf0bfb4e66dd68cc", license="CC-BY-NC-4.0 · non-commercial use only", mem_gb=24),
+    M(key="t5", title="Text encoder (UMT5-XXL, 8-bit)", info="Reads your description.", required=True,
+      repo="city96/umt5-xxl-encoder-gguf", rev="b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7",
+      file="umt5-xxl-encoder-Q8_0.gguf", folder="text_encoders", size=6043068256,
+      sha256="2521d4de0bf9e1cc6549866463ceae85e4ec3239bc6063f7488810be39033bbc", license="Apache-2.0", mem_gb=16),
+    M(key="vae", title="Video decoder (Wan 2.1 VAE)", info="Turns the result into frames.", required=True,
+      repo="Comfy-Org/Wan-2.1", rev="ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+      file="split_files/vae/wan_2.1_vae.safetensors", folder="vae", size=253815318,
+      sha256="2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b", license="Apache-2.0", mem_gb=16),
+    M(key="sam2", title="Object selector (SAM 2.1)", info="Tap-to-select and tracking.", required=True,
+      repo="Kijai/sam2-safetensors", rev="f885607d88bb3f9145efa49c3e3c50a9e5bf13eb",
+      file="sam2.1_hiera_base_plus.safetensors", folder="sam2", size=323474320,
+      sha256="eb4b5f725c8b68205aa05bbe6b27efc628b18b4b9c7b9bb8218991b86b9a4932", license="Apache-2.0", mem_gb=16),
+]
+BY_KEY = {m["key"]: m for m in CATALOG}
+
+
+def path(key):
+    m = BY_KEY[key]
+    return ROOT / "models" / m["folder"] / m["file"].rsplit("/", 1)[-1]
+
+
+def installed(key):
+    return path(key).exists()
+
+
+def missing_required():
+    return [m["title"] for m in CATALOG if m["required"] and not installed(m["key"])]
+
+
+def disk_free_gb():
+    return shutil.disk_usage(ROOT if ROOT.exists() else ROOT.parent).free / 1e9
+
+
+def ram_gb():
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+
+
+def download(key):
+    """Generator: yields (done_bytes, total_bytes). Resumes a .part file, checks sha256, then moves it into place."""
+    m = BY_KEY[key]
+    dest = path(key)
+    if dest.exists(): return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    done, sha = 0, hashlib.sha256()
+    if part.exists():  # resume: hash what we already have
+        with open(part, "rb") as f:
+            while chunk := f.read(8 << 20): sha.update(chunk)
+        done = part.stat().st_size
+    need = (m["size"] - done) / 1e9
+    if disk_free_gb() < need + 2: raise RuntimeError(f"Not enough disk space: needs {need:.1f} GB more, {disk_free_gb():.0f} GB free.")
+    req = urllib.request.Request(f"https://huggingface.co/{m['repo']}/resolve/{m['rev']}/{m['file']}",
+                                 headers={"User-Agent": "video-swap", **({"Range": f"bytes={done}-"} if done else {})})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        if done and r.status != 206: done, sha = 0, hashlib.sha256()  # server ignored the range: start over
+        with open(part, "ab" if done else "wb") as f:
+            while chunk := r.read(8 << 20):
+                f.write(chunk); sha.update(chunk); done += len(chunk)
+                yield done, m["size"]
+    if sha.hexdigest() != m["sha256"]:
+        part.unlink()
+        raise RuntimeError("Downloaded file failed its checksum and was removed. Try again.")
+    part.rename(dest)
+
+
+def delete(key):
+    path(key).unlink(missing_ok=True)
+
+
+if __name__ == "__main__":  # self-check: catalog is well-formed
+    for m in CATALOG:
+        assert len(m["rev"]) == 40 and len(m["sha256"]) == 64 and m["license"], m["key"]
+    print(f"{len(CATALOG)} models OK · {ram_gb():.0f} GB RAM · {disk_free_gb():.0f} GB free")

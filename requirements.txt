@@ -1,0 +1,6 @@
+# App (window + UI + output marking). The AI engine has its own environment inside ComfyUI/.venv
+gradio==6.34.0
+pywebview==6.2.1
+pillow==13.0.0
+c2pa-python==0.39.2
+cryptography
