@@ -49,11 +49,11 @@ On first start you'll be asked to accept responsibility for how you use the tool
 
 ## How to use
 
-1. **Drop a video** on the window (MP4, MOV, MKV, WebM…; iPhone HDR and 4K are converted to a standard copy first). Drag along the filmstrip outside the yellow frame (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
+1. **Drop a video** on the window (MP4, MOV, MKV, WebM…; iPhone HDR and 4K are converted to a standard copy first). Drag the yellow frame along the filmstrip (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
    10 s clips are made in overlapping 5 s windows that share your reference, so they take about three times as long.
 2. **Tap the object** you want to replace. It lifts out with a glow, like "lift subject" on a phone. Tap again to add
    to the selection; hold **⌥** (or switch to **Exclude**, key **E**; **S** goes back to Select) and tap to remove a part. **⌘Z** undoes a tap.
-   The object doesn't have to be in the first frame: pause where it's visible, or drag inside the yellow frame, and tap
+   The object doesn't have to be in the first frame: pause where it's visible, or drag the white playhead (⇧← ⇧→ step one frame), and tap
    it there. It's tracked forward and backward from that frame; frames where it isn't in view stay untouched. Yellow dots
    on the filmstrip show where you tapped. If tracking loses the object, go to that frame and tap it again.
 3. Optional: **Preview tracking** shows in a few seconds how the selection follows the object through the clip.

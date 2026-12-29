@@ -181,6 +181,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .seg-range::before { left: 2px; } .seg-range::after { right: 2px; }
 .tap-marks i { position: absolute; bottom: 5px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, .6); pointer-events: none; }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, .8); pointer-events: none; }
+.playhead::before { content: ""; position: absolute; top: 0; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 0 0 5px 5px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }  /* grab handle */
+.track.grabbing { cursor: grabbing !important; }
 .time { width: 58px; text-align: right; color: var(--text2); font-variant-numeric: tabular-nums; font-size: 12px; }
 
 /* inspector */

@@ -124,7 +124,7 @@ async function loadStrip() {
 async function grabFrame() {
   const r = await call("/api/frame", { video: S.video.path, t: S.at, res: S.res });
   S.frame = r;
-  if (S.points.length) select(); else draw();
+  select();  // also sets the hint for this frame
 }
 function pickFile(accept) {
   return new Promise(res => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.onchange = () => res(i.files[0]); i.click(); });
@@ -242,7 +242,7 @@ async function select() {
   const pts = here(), elsewhere = S.points.length > pts.length;
   $("#stageHint").textContent = pts.length ? "Tap again to add, ⌥-tap or Exclude to remove"
     : elsewhere ? "Selected on another frame (yellow marks on the timeline). Tap here to correct the tracking, or press Preview tracking"
-    : `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"} · not in view? Play or drag inside the yellow frame to find it`;
+    : `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"} · not in view? Play, or drag the white playhead, to find it`;
   drawTrack();
   if (!pts.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
   const id = ++S.maskReq;
@@ -291,32 +291,51 @@ function drawTrack() {
   $("#tapMarks").innerHTML = marks.map(t => `<i style="left:${t / d * 100}%"></i>`).join("");
   $("#timeText").textContent = fmtTime(video.currentTime);
 }
-// Drag outside the yellow frame: move the clip. Inside it: move the playhead to the frame to tap on.
-let scrubbing = false, scrubFrame = false;
-function scrubTo(e) {
-  const r = track.getBoundingClientRect(), d = S.video.duration, at = (e.clientX - r.left) / r.width * d;
-  if (scrubFrame) S.at = at;
-  else { S.start = snap(Math.max(0, Math.min(d - Math.min(segLen(), d), at - segLen() / 2))); S.at = S.start; }
+// Filmstrip: drag the white playhead to pick the frame to tap on; drag the clip (yellow frame) or anywhere else to move
+// it; a click inside the clip puts the playhead there. Keys: ← → move the clip, ⇧← ⇧→ step one frame.
+let scrub = null;  // {mode: "frame" | "move" | "press", x, off, rel}
+const trackTime = e => { const r = track.getBoundingClientRect(); return (e.clientX - r.left) / r.width * S.video.duration; };
+const nearHead = e => { const r = track.getBoundingClientRect(); return Math.abs(e.clientX - r.left - S.at / S.video.duration * r.width) <= 10; };
+const inClip = t => t >= S.start && t <= S.start + segLen();
+function moveClip(start, rel) {
+  const d = S.video.duration;
+  S.start = snap(Math.max(0, Math.min(d - Math.min(segLen(), d), start))); S.at = S.start + rel;
   fitWindow(); video.pause(); video.currentTime = S.at; drawTrack();
 }
 function seekTo(t) { S.at = t; fitWindow(); video.pause(); video.currentTime = S.at; S.mask = null; drawTrack(); grabFrame(); }
 track.addEventListener("pointerdown", e => {
   if (!S.video || S.running) return;
-  const r = track.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * S.video.duration;
-  scrubFrame = at >= S.start && at <= S.start + segLen();
-  scrubbing = true; track.setPointerCapture(e.pointerId); S.mask = null; draw(); scrubTo(e);
+  const t = trackTime(e), rel = S.at - S.start;
+  scrub = nearHead(e) ? { mode: "frame" } : inClip(t) ? { mode: "press", x: e.clientX, off: t - S.start, rel }
+    : { mode: "move", off: segLen() / 2, rel: 0 };
+  track.setPointerCapture(e.pointerId); S.mask = null; draw();
+  if (scrub.mode === "frame") { S.at = t; fitWindow(); video.pause(); video.currentTime = S.at; drawTrack(); }
+  if (scrub.mode === "move") moveClip(t - scrub.off, 0);
+  track.classList.toggle("grabbing", scrub.mode !== "frame");
 });
-track.addEventListener("pointermove", e => scrubbing && scrubTo(e));
+track.addEventListener("pointermove", e => {
+  if (!S.video) return;
+  if (!scrub) { const t = trackTime(e); track.style.cursor = nearHead(e) ? "ew-resize" : inClip(t) ? "grab" : "pointer"; return; }
+  const t = trackTime(e);
+  if (scrub.mode === "press" && Math.abs(e.clientX - scrub.x) > 4) scrub.mode = "move";
+  if (scrub.mode === "move") moveClip(t - scrub.off, scrub.rel);
+  if (scrub.mode === "frame") { S.at = t; fitWindow(); video.currentTime = S.at; drawTrack(); }
+});
 let keyT;
 track.addEventListener("keydown", e => {
   if (!S.video || S.running) return;
-  const d = { ArrowLeft: -1 / FPS * 4, ArrowRight: 1 / FPS * 4, Home: -1e9, End: 1e9 }[e.key]; if (d === undefined) return;
+  const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e5, End: 1e5 }[e.key]; if (d === undefined) return;
   e.preventDefault(); S.mask = null;
-  S.start = Math.max(0, Math.min(S.video.duration - Math.min(segLen(), S.video.duration), S.start + d));
-  S.start = snap(S.start); S.at = S.start; fitWindow(); video.pause(); video.currentTime = S.at; drawTrack();
+  if (e.shiftKey) { S.at += d / FPS; fitWindow(); video.pause(); video.currentTime = S.at; drawTrack(); }
+  else moveClip(S.start + d * 4 / FPS, S.at - S.start);
   clearTimeout(keyT); keyT = setTimeout(() => { grabFrame(); estimate(); }, 350);
 });
-track.addEventListener("pointerup", () => { if (!scrubbing) return; scrubbing = false; grabFrame(); estimate(); });
+track.addEventListener("pointerup", e => {
+  if (!scrub) return;
+  if (scrub.mode === "press") { S.at = trackTime(e); fitWindow(); video.pause(); video.currentTime = S.at; drawTrack(); }
+  scrub = null; track.classList.remove("grabbing"); grabFrame(); estimate();
+});
+
 video.addEventListener("timeupdate", drawTrack);
 video.addEventListener("seeked", () => { drawTrack(); draw(); });
 function togglePlay() {
@@ -528,7 +547,7 @@ segPick("taskSeg", "task", t => {
   $("#promptH").textContent = rm ? "What's behind it" : "Describe it";
   $("#promptHint").textContent = rm ? "Optional. Helps fill the gap, e.g. “an empty wooden table”." : "What it is, how it looks, and how it sits in the scene.";
   $("#prompt").placeholder = rm ? "An empty wooden table, soft daylight" : PROMPT_TIP;
-  $("#goBtn").textContent = rm ? "Remove" : "Swap"; if (!S.points.length) $("#stageHint").textContent = `Tap the object you want to ${t} · not in view? Play or drag inside the yellow frame to find it`;
+  $("#goBtn").textContent = rm ? "Remove" : "Swap"; if (!S.points.length) $("#stageHint").textContent = `Tap the object you want to ${t} · not in view? Play, or drag the white playhead, to find it`;
   $("#promptAi").classList.toggle("hidden", rm || !S.ai?.enabled);
   updateGo(); draw();
 });
