@@ -411,8 +411,10 @@ def run(wf, poll=5):
     try: pid = json.load(urllib.request.urlopen(req))["prompt_id"]
     except urllib.error.HTTPError as e:
         body = e.read().decode()
-        if "VideoSwapMaskToBoxes" in body and "does not exist" in body:
-            raise RuntimeError("The engine is missing Video Swap's own nodes. Run ./install.sh again, then restart the engine.")
+        if "does not exist" in body:  # a node pack (or the app's own nodes) isn't installed in this engine
+            m = re.search(r"node (\w+) does not exist", body)
+            raise RuntimeError(f"The engine is missing a component{' (' + m.group(1) + ')' if m else ''}. "
+                               "Run ./install.sh again, then press Restart engine in System.")
         raise RuntimeError(body)
     t0 = time.time()
     while True:
