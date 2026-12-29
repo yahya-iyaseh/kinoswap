@@ -7,9 +7,9 @@ import json, os, re, shutil, sys, time, urllib.request, argparse, pathlib, subpr
 
 HERE = pathlib.Path(__file__).resolve().parent  # repo: this code + object_swap_api.json
 ROOT = pathlib.Path(os.environ.get("COMFYUI_DIR", HERE / "ComfyUI"))  # the ComfyUI engine (install.sh puts it here)
-DATA = HERE / ".videoswap"  # per-install state: signing key, first-run acceptance
+DATA = HERE / ".kinoswap"  # per-install state: signing key, first-run acceptance
 LOG = HERE / "logs/comfyui.log"
-PORT = int(os.environ.get("VIDEOSWAP_PORT", 8189))  # not 8188, so a ComfyUI you already run is never touched
+PORT = int(os.environ.get("KINOSWAP_PORT", 8189))  # not 8188, so a ComfyUI you already run is never touched
 API = f"http://127.0.0.1:{PORT}"
 DEVICE = "mps" if sys.platform == "darwin" else "cuda"  # SAM2; ComfyUI picks its own device
 FPS = 16  # Wan native frame rate; both loaders force it
@@ -115,7 +115,7 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))
     remover = not image and remover_installed()
     if shape == "box" or (not image and not remover):  # an outline-shaped hole makes VACE paint an object of that shape back in
-        wf["29"] = {"class_type": "VideoSwapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2}}
+        wf["29"] = {"class_type": "KinoswapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2}}
         wf["6"]["inputs"]["mask"] = ["29", 0]; wf["23"]["inputs"]["mask"] = ["29", 0]
     wf["6"]["inputs"]["expand"] = int(grow)
     wf["23"]["inputs"].update(expand=int(grow) + 4, blur_radius=float(feather))
@@ -318,13 +318,13 @@ def _signer():
     chain_f, key_f = DATA / "c2pa_chain.pem", DATA / "c2pa_key.pem"
     if not key_f.exists():
         now, ten = datetime.datetime.now(datetime.timezone.utc), datetime.timedelta(days=3650)
-        name = lambda cn: x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn), x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Video Swap")])
+        name = lambda cn: x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn), x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Kinoswap")])
         ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
-        base = lambda subj, pub: (x509.CertificateBuilder().subject_name(subj).issuer_name(name("Video Swap local CA")).public_key(pub)
+        base = lambda subj, pub: (x509.CertificateBuilder().subject_name(subj).issuer_name(name("Kinoswap local CA")).public_key(pub)
                                   .serial_number(x509.random_serial_number()).not_valid_before(now).not_valid_after(now + ten))
-        ca = (base(name("Video Swap local CA"), ca_key.public_key()).add_extension(x509.BasicConstraints(True, 0), True)
+        ca = (base(name("Kinoswap local CA"), ca_key.public_key()).add_extension(x509.BasicConstraints(True, 0), True)
               .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), True).sign(ca_key, hashes.SHA256()))
-        leaf = (base(name("Video Swap"), key.public_key()).add_extension(x509.BasicConstraints(False, None), True)
+        leaf = (base(name("Kinoswap"), key.public_key()).add_extension(x509.BasicConstraints(False, None), True)
                 .add_extension(x509.KeyUsage(True, False, False, False, False, False, False, False, False), True)
                 .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.EMAIL_PROTECTION]), False)
                 .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False)
@@ -340,10 +340,10 @@ def mark(video):
     """Label the result as AI-generated with C2PA Content Credentials (EU AI Act Art. 50 machine-readable marking).
     ponytail: metadata only, re-encoding strips it; an invisible watermark (e.g. Meta Video Seal) is the upgrade."""
     import c2pa
-    manifest = {"claim_generator_info": [{"name": "Video Swap", "version": "1.0"}], "title": pathlib.Path(video).name,
+    manifest = {"claim_generator_info": [{"name": "Kinoswap", "version": "1.0"}], "title": pathlib.Path(video).name,
                 "assertions": [{"label": "c2pa.actions", "data": {"actions": [{"action": "c2pa.created",
                     "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
-                    "softwareAgent": {"name": "Video Swap (Wan2.1 VACE + SAM 2)"}}]}}]}
+                    "softwareAgent": {"name": "Kinoswap (Wan2.1 VACE + SAM 2)"}}]}}]}
     tmp = pathlib.Path(video).with_suffix(".signing.mp4")
     with c2pa.Builder(manifest) as b, open(video, "rb") as src, open(tmp, "w+b") as dst:
         b.sign(_signer(), "video/mp4", src, dst)
@@ -448,7 +448,7 @@ def run(wf, poll=5):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["check"]:  # run.py check FILE...: is it marked as AI-generated?
-        for f in sys.argv[2:]: print(("AI-generated (Video Swap Content Credentials)" if is_marked(f) else "no Video Swap marking"), "·", f)
+        for f in sys.argv[2:]: print(("AI-generated (Kinoswap Content Credentials)" if is_marked(f) else "no Kinoswap marking"), "·", f)
         sys.exit()
     p = argparse.ArgumentParser(description="Swap an object in a video. Points are fractions of the frame: 0.5,0.5 = centre; add ,0 to exclude.")
     p.add_argument("video"); p.add_argument("image"); p.add_argument("prompt"); p.add_argument("points", nargs="+")

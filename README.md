@@ -1,8 +1,8 @@
-# Video Swap
+# Kinoswap
 
 **Tap an object in your video, give it a reference image, get the swapped clip. All on your own computer.**
 
-Video Swap is a small open-source app for replacing objects in existing video with generative AI.
+Kinoswap is a small open-source app for replacing objects in existing video with generative AI.
 You tap the thing you want to replace, the AI selects it (like "lift subject" on a phone) and tracks it
 through the clip, and [Wan 2.1 VACE](https://github.com/ali-vilab/VACE) paints your reference object into
 its place, following the original motion. Everything runs locally; nothing is uploaded unless you connect an online AI assistant.
@@ -29,21 +29,21 @@ The installer gets everything else (it uses [uv](https://docs.astral.sh/uv) for 
 ## Install
 
 ```bash
-git clone https://github.com/yahya-iyaseh/video-swap.git
-cd video-swap
+git clone https://github.com/yahya-iyaseh/kinoswap.git
+cd kinoswap
 ./install.sh
-./videoswap
+./kinoswap
 ```
 
 On first start you'll be asked to accept responsibility for how you use the tool (see below). Then press
 **Download essentials** (about 9 GB, once).
 
-- `./videoswap --browser` opens the interface in your web browser instead of a window.
-- `./build_app.sh` (macOS) adds a **Video Swap** app to `/Applications` with its own Dock icon. It's built on your
+- `./kinoswap --browser` opens the interface in your web browser instead of a window.
+- `./build_app.sh` (macOS) adds a **Kinoswap** app to `/Applications` with its own Dock icon. It's built on your
   Mac, so it needs no signing and Gatekeeper doesn't block it.
 - Already use ComfyUI? `COMFYUI_DIR=/path/to/ComfyUI ./install.sh` reuses it without modifying it
   (you'll need the five custom node packs it lists, plus a link to this app's own nodes; the installer prints both, and
-  Video Swap is fastest on Apple Silicon with torch 2.16 or newer). Video Swap runs its engine on port 8189, so it never touches a
+  Kinoswap is fastest on Apple Silicon with torch 2.16 or newer). Kinoswap runs its engine on port 8189, so it never touches a
   ComfyUI you have open on 8188.
 - **Update:** `git pull && ./install.sh`. **Uninstall:** delete the folder.
 
@@ -114,7 +114,7 @@ use and can free memory.
 
 ## AI assistant (optional)
 
-Video Swap can use a language model to help, in **Models → AI assistant**:
+Kinoswap can use a language model to help, in **Models → AI assistant**:
 
 - **Write the description** from your reference image, and **improve** one you wrote.
 - **Suggest settings** for the clip and object.
@@ -162,7 +162,7 @@ Check each model's licence before commercial use.
 
 ## AI-generated marking
 
-Every result Video Swap saves carries **[C2PA Content Credentials](https://c2pa.org)** stating that it was made by
+Every result Kinoswap saves carries **[C2PA Content Credentials](https://c2pa.org)** stating that it was made by
 an AI model (`trainedAlgorithmicMedia`). This is the machine-readable marking that rules like the EU AI Act
 (Article 50) expect from generative AI tools. Check any file with:
 
@@ -176,11 +176,11 @@ strip the metadata.
 
 ## Responsible use and disclaimer
 
-**You are solely responsible for what you create with Video Swap and how you use, share or publish it.**
+**You are solely responsible for what you create with Kinoswap and how you use, share or publish it.**
 The authors and contributors provide the tool only, do not see or control what you make with it, and accept no
 liability for its use.
 
-By using Video Swap you agree that:
+By using Kinoswap you agree that:
 
 - You will only use videos and images you own or have permission to use.
 - You will not use it to deceive, defraud, defame, harass or impersonate anyone, to interfere with elections, or to
@@ -189,12 +189,12 @@ By using Video Swap you agree that:
   and several US states) require you to **disclose** when realistic content has been generated or altered by AI.
 - You will not remove the AI-generated marking from results you publish.
 
-Video Swap is provided **"as is", without warranty of any kind**. See sections 15–17 of the [licence](LICENSE).
+Kinoswap is provided **"as is", without warranty of any kind**. See sections 15–17 of the [licence](LICENSE).
 This is not legal advice.
 
 ## Licence
 
-Video Swap is free software under the **[GNU GPL v3.0](LICENSE)**. You may use, study, change and share it,
+Kinoswap is free software under the **[GNU GPL v3.0](LICENSE)**. You may use, study, change and share it,
 including commercially, as long as shared versions stay under the GPL with their source code.
 
 It builds on:
@@ -210,7 +210,7 @@ It builds on:
 | [PyTorch](https://github.com/pytorch/pytorch) | BSD-3-Clause |
 
 Models are downloaded from their authors' Hugging Face repositories and keep their own licences (table above).
-Video Swap is an independent project, not affiliated with or endorsed by Comfy Org, Alibaba (Wan) or Meta (SAM).
+Kinoswap is an independent project, not affiliated with or endorsed by Comfy Org, Alibaba (Wan) or Meta (SAM).
 
 ## Troubleshooting
 

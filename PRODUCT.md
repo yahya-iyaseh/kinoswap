@@ -40,7 +40,7 @@ Replace an object in an existing video with a new object from a reference image.
 
 ## Brand Commitments
 
-Name: "Video Swap". Existing icon: a rounded blue-to-violet gradient square with a white tile and a yellow circle joined by swap arrows. Voice: plain, friendly, honest about limits (time, memory, licences).
+Name: "Kinoswap". Existing icon: a rounded blue-to-violet gradient square with a white tile and a yellow circle joined by swap arrows. Voice: plain, friendly, honest about limits (time, memory, licences).
 
 ## Evidence on Hand
 

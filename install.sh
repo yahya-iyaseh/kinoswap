@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Video Swap: the app environment and the AI engine (ComfyUI + 4 custom nodes, pinned versions).
+# Installs Kinoswap: the app environment and the AI engine (ComfyUI + 4 custom nodes, pinned versions).
 # Safe to re-run; after `git pull`, re-run it to move the engine to the new pinned versions.
 # COMFYUI_DIR=/path/to/your/ComfyUI ./install.sh  → use an existing ComfyUI instead (left untouched).
 set -euo pipefail
@@ -30,12 +30,12 @@ pin() {  # pin OWNER/REPO COMMIT DIR: clone if missing, then check out the teste
   git -C "$3" checkout -q "$2"
 }
 
-if [ ! -e "$ENGINE" ] || [ -f "$ENGINE/.videoswap-managed" ]; then
+if [ ! -e "$ENGINE" ] || [ -f "$ENGINE/.kinoswap-managed" ]; then
   echo "Setting up the AI engine in ${ENGINE}…"
   pin $COMFY "$ENGINE"
-  touch "$ENGINE/.videoswap-managed"
+  touch "$ENGINE/.kinoswap-managed"
   for n in "${NODES[@]}"; do set -- $n; pin "$1" "$2" "$ENGINE/custom_nodes/${1#*/}"; done
-  ln -sfn "$PWD/engine_nodes" "$ENGINE/custom_nodes/videoswap_nodes"  # the app's own small nodes
+  ln -sfn "$PWD/engine_nodes" "$ENGINE/custom_nodes/kinoswap_nodes"  # the app's own small nodes
   [ -x "$ENGINE/.venv/bin/python" ] || uv venv -q --python 3.12 "$ENGINE/.venv"
   echo "Installing engine packages (PyTorch etc., a few minutes the first time)…"
   uv pip install -q --python "$ENGINE/.venv/bin/python" $TORCH
@@ -45,15 +45,15 @@ if [ ! -e "$ENGINE" ] || [ -f "$ENGINE/.videoswap-managed" ]; then
 else
   echo "Using your existing ComfyUI at $ENGINE (not modified). It needs these custom nodes:"
   for n in "${NODES[@]}"; do echo "  https://github.com/${n%% *}"; done
-  echo "  and this app's own nodes: ln -s \"$PWD/engine_nodes\" \"$ENGINE/custom_nodes/videoswap_nodes\""
+  echo "  and this app's own nodes: ln -s \"$PWD/engine_nodes\" \"$ENGINE/custom_nodes/kinoswap_nodes\""
 fi
 
 echo "Installing the app…"
 [ -x .venv/bin/python ] || uv venv -q --python 3.12 .venv
 uv pip install -q --python .venv/bin/python -r requirements.txt
-chmod +x videoswap
+chmod +x kinoswap
 echo
-echo "Done ✔  Start Video Swap with:  ./videoswap    (or ./videoswap --browser)"
-echo "On first start, open the Models tab and press 'Download required' (~11 GB)."
-[ "$(uname)" = Darwin ] && echo "Optional: ./build_app.sh adds a Video Swap app to /Applications."
+echo "Done ✔  Start Kinoswap with:  ./kinoswap    (or ./kinoswap --browser)"
+echo "On first start, open the Models tab and press 'Download essentials' (about 9 GB)."
+[ "$(uname)" = Darwin ] && echo "Optional: ./build_app.sh adds a Kinoswap app to /Applications."
 true

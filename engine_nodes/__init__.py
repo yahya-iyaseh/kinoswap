@@ -1,4 +1,4 @@
-"""Video Swap's own engine nodes (linked into ComfyUI/custom_nodes by install.sh)."""
+"""Kinoswap's own engine nodes (linked into ComfyUI/custom_nodes by install.sh)."""
 import torch
 
 
@@ -13,7 +13,7 @@ class MaskToBoxes:
 
     RETURN_TYPES = ("MASK",)
     FUNCTION = "run"
-    CATEGORY = "videoswap"
+    CATEGORY = "kinoswap"
 
     def run(self, mask, pad, smooth):
         if mask.dim() == 2: mask = mask[None]
@@ -32,8 +32,8 @@ class MaskToBoxes:
         return (out,)
 
 
-NODE_CLASS_MAPPINGS = {"VideoSwapMaskToBoxes": MaskToBoxes}
-NODE_DISPLAY_NAME_MAPPINGS = {"VideoSwapMaskToBoxes": "Mask to boxes (Video Swap)"}
+NODE_CLASS_MAPPINGS = {"KinoswapMaskToBoxes": MaskToBoxes}
+NODE_DISPLAY_NAME_MAPPINGS = {"KinoswapMaskToBoxes": "Mask to boxes (Kinoswap)"}
 
 
 if __name__ == "__main__":  # self-check: a moving square becomes boxes; an empty frame stays empty

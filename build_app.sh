@@ -1,9 +1,9 @@
 #!/bin/zsh
-# macOS: adds a "Video Swap" app (Dock icon, own window) that runs this folder's code. Built on your Mac, so no signing
+# macOS: adds a "Kinoswap" app (Dock icon, own window) that runs this folder's code. Built on your Mac, so no signing
 # is needed. Code updates (git pull) apply without rebuilding; rebuild only if you move this folder.
 set -e
 SRC="$(cd "$(dirname "$0")" && pwd)"
-APP="${1:-/Applications/Video Swap.app}"
+APP="${1:-/Applications/Kinoswap.app}"
 [[ -x "$SRC/.venv/bin/python" ]] || { echo "Run ./install.sh first."; exit 1; }
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -11,12 +11,12 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Video Swap</string>
-  <key>CFBundleDisplayName</key><string>Video Swap</string>
-  <key>CFBundleIdentifier</key><string>io.github.videoswap</string>
+  <key>CFBundleName</key><string>Kinoswap</string>
+  <key>CFBundleDisplayName</key><string>Kinoswap</string>
+  <key>CFBundleIdentifier</key><string>io.github.kinoswap</string>
   <key>CFBundleVersion</key><string>1.1</string>
   <key>CFBundleShortVersionString</key><string>1.1</string>
-  <key>CFBundleExecutable</key><string>VideoSwap</string>
+  <key>CFBundleExecutable</key><string>Kinoswap</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -26,13 +26,13 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 EOF
 
 # Launcher: exec python so the Dock shows this app; output goes to logs/app.log
-cat > "$APP/Contents/MacOS/VideoSwap" <<EOF
+cat > "$APP/Contents/MacOS/Kinoswap" <<EOF
 #!/bin/zsh
 export PATH="\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 mkdir -p "$SRC/logs"; exec >> "$SRC/logs/app.log" 2>&1
 exec "$SRC/.venv/bin/python" "$SRC/desktop.py"
 EOF
-chmod +x "$APP/Contents/MacOS/VideoSwap"
+chmod +x "$APP/Contents/MacOS/Kinoswap"
 
 # Icon: two rounded tiles with swap arrows
 ICON="$(mktemp -d)/AppIcon.iconset"; mkdir -p "$ICON"

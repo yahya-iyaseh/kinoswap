@@ -1,6 +1,6 @@
 ComfyUI
 .venv/
-.videoswap/
+.kinoswap/
 logs/
 __pycache__/
 *.pyc

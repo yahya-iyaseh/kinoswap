@@ -8,9 +8,9 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-CONF = HERE / ".videoswap" / "ai.json"
-KEYS = HERE / ".videoswap" / "ai_keys.json"   # only used when the Keychain is unavailable
-SERVICE = "Video Swap AI"
+CONF = HERE / ".kinoswap" / "ai.json"
+KEYS = HERE / ".kinoswap" / "ai_keys.json"   # only used when the Keychain is unavailable
+SERVICE = "Kinoswap AI"
 
 PROVIDERS = [
     dict(id="anthropic", name="Claude", note="Anthropic", needs_key=True, vision=True, default_model="claude-opus-5-6",
@@ -192,7 +192,7 @@ def _openai_like(c, p, system, parts, schema):
 
 
 # ---------- features ----------
-STYLE = ("You help people use Video Swap, a tool that replaces one object in a short video clip with a new object shown in a reference image. "
+STYLE = ("You help people use Kinoswap, a tool that replaces one object in a short video clip with a new object shown in a reference image. "
          "The swap is done by the Wan 2.1 VACE video model guided by a text description. Good descriptions name the object, its material, colour, "
          "shape and size, and how it sits in the scene and the lighting, in one plain sentence of 15 to 40 words. No people's names, no camera jargon.")
 

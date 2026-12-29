@@ -1,4 +1,4 @@
-/* Video Swap UI. Plain JS, no build step. Talks to server.py (same origin). */
+/* Kinoswap UI. Plain JS, no build step. Talks to server.py (same origin). */
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -504,7 +504,7 @@ async function poll() {
 }
 function notify(msg) {
   if (document.hasFocus()) return;
-  try { if (Notification.permission === "granted") new Notification("Video Swap", { body: msg }); } catch { }
+  try { if (Notification.permission === "granted") new Notification("Kinoswap", { body: msg }); } catch { }
 }
 
 // ---------- result / compare ----------

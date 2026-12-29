@@ -90,7 +90,7 @@ def download(key):
     need = (m["size"] - done) / 1e9
     if disk_free_gb() < need + 2: raise RuntimeError(f"Not enough disk space: needs {need:.1f} GB more, {disk_free_gb():.0f} GB free.")
     req = urllib.request.Request(f"https://huggingface.co/{m['repo']}/resolve/{m['rev']}/{m['file']}",
-                                 headers={"User-Agent": "video-swap", **({"Range": f"bytes={done}-"} if done else {})})
+                                 headers={"User-Agent": "kinoswap", **({"Range": f"bytes={done}-"} if done else {})})
     with urllib.request.urlopen(req, timeout=60) as r:
         if done and r.status != 206: done, sha = 0, hashlib.sha256()  # server ignored the range: start over
         with open(part, "ab" if done else "wb") as f:

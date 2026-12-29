@@ -1,4 +1,4 @@
-"""Video Swap backend: a small local HTTP server (stdlib only) for the UI in ui/. Bound to 127.0.0.1.
+"""Kinoswap backend: a small local HTTP server (stdlib only) for the UI in ui/. Bound to 127.0.0.1.
 Run directly for browser mode: .venv/bin/python server.py  (desktop.py embeds it in a window)."""
 import json, mimetypes, os, pathlib, re, shutil, subprocess, sys, threading, time, urllib.request, uuid, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -133,7 +133,7 @@ def memory():
 
 def nice_name(n):
     n = n.strip()
-    for k, v in (("python3", "Video Swap engine"), ("com.apple.Virtua", "Virtual machine"), ("Microsoft Edge", "Microsoft Edge"),
+    for k, v in (("python3", "Kinoswap engine"), ("com.apple.Virtua", "Virtual machine"), ("Microsoft Edge", "Microsoft Edge"),
                  ("Google Chrome", "Google Chrome"), ("WindowServer", "macOS display")):
         if n.startswith(k): return v
     return n
@@ -508,8 +508,8 @@ def serve(port=0):
 
 
 if __name__ == "__main__":  # browser mode
-    port = serve(int(os.environ.get("VIDEOSWAP_UI_PORT", 7860)))
-    print(f"Video Swap: http://127.0.0.1:{port}  (starting the AI engine…)")
+    port = serve(int(os.environ.get("KINOSWAP_UI_PORT", 7860)))
+    print(f"Kinoswap: http://127.0.0.1:{port}  (starting the AI engine…)")
     webbrowser.open(f"http://127.0.0.1:{port}")
     swap.start_comfy()
     print("Engine ready. Ctrl+C to quit.")

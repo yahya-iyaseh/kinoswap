@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Video Swap. Default: desktop window. --browser: open the UI in your web browser instead.
+# Start Kinoswap. Default: desktop window. --browser: open the UI in your web browser instead.
 cd "$(dirname "$0")"
 [ -x .venv/bin/python ] || { echo "Run ./install.sh first."; exit 1; }
 [ "${1:-}" = "--browser" ] && exec .venv/bin/python server.py

@@ -1,5 +1,5 @@
 ---
-name: Video Swap
+name: Kinoswap
 description: A photo-editor feel for video. Graphite surfaces, hairlines, system type, one yellow.
 colors:
   selection-yellow: "#ffd60a"
@@ -138,7 +138,7 @@ components:
     padding: "10px 14px"
 ---
 
-# Design System: Video Swap
+# Design System: Kinoswap
 
 ## Overview
 
