@@ -91,13 +91,14 @@ Measured on an M5 with 24 GB, 2-second clip at 480p, small model:
 
 | Mode | Steps | Time |
 |---|---|---|
-| Fast (rCM, default) | 4 | about 4 minutes |
-| Best quality | 20 | about 30 minutes |
-| Fast, 10-second clip | 4 | about 1 hour (12 GB swapped to disk; much less with free memory) |
+| Fast (rCM, default) | 4 | about 2½ minutes |
+| Best quality | 20 | about 9 minutes |
+| Fast, 10-second clip (1080p output) | 4 | about 15 minutes |
+| Clean remove, 2-second clip | 12 | about 2½ minutes |
 
 Times above were measured with a virtual machine using 8 GB at the same time; with free memory they are shorter.
 In side-by-side tests Fast was as sharp as Best quality on simple objects; use Best quality for complex
-shapes or fast motion. A 10-second clip takes about three times as long as a 5-second one.
+shapes or fast motion. A 10-second clip is made in overlapping 5-second windows, so it takes about three times as long as a 5-second one.
 The time shown before you press Swap learns from your Mac's own past runs.
 
 The Large (14B) model gives better results on complex objects but needs ~20 GB of free memory (close virtual machines
