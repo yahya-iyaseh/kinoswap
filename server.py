@@ -354,8 +354,11 @@ class H(BaseHTTPRequestHandler):
                 # One standard copy that everything uses (window, tracking, model, final blend): other formats become
                 # playable, and HDR (e.g. iPhone HLG) is tone-mapped to SDR, which would otherwise come out washed out.
                 play = dest.with_name(dest.stem + "_sdr.mp4")
-                tone = "scale=out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709:out_range=tv," if meta["hdr"] else ""
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-vf", tone + "format=yuv420p", "-c:v", "libx264", "-crf", "14",
+                m = swap.MAX_OUT  # results never exceed this, so neither does the working copy
+                fit = f"scale=w='if(gte(iw,ih),min(iw,{m}),-2)':h='if(gte(iw,ih),-2,min(ih,{m}))':flags=lanczos"
+                tone = ":out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709:out_range=tv" if meta["hdr"] else ""
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-vf", fit + tone + ",format=yuv420p", "-c:v", "libx264",
+                                "-preset", "fast", "-crf", "14",
                                 "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "192k",
                                 "-movflags", "+faststart", str(play)], check=True)
                 dest.unlink(missing_ok=True); meta = info(play)

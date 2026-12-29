@@ -22,7 +22,8 @@ function toast(msg, err = false, ms = 4200) {
   t.className = "toast" + (err ? " err" : ""); t.textContent = msg;
   if (err) t.prepend(Object.assign(document.createElement("b"), { textContent: "Couldn't do that. " }));
   t.setAttribute("role", err ? "alert" : "status");
-  $("#toasts").append(t); setTimeout(() => t.remove(), err ? ms + 3000 : ms);
+  $("#toasts").append(t); if (ms) setTimeout(() => t.remove(), err ? ms + 3000 : ms);
+  return t;
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
@@ -118,8 +119,10 @@ function pickFile(accept) {
 }
 async function takeVideo(file) {
   if (!file) return;
-  try { toast("Loading video…", false, 1500); setVideo(await upload(file)); }
+  const t = toast("Preparing your video…", false, 0);  // stays up while HDR / large clips are converted
+  try { await setVideo(await upload(file)); }
   catch (e) { toast(e.message, true); }
+  finally { t.remove(); }
 }
 $("#videoInput").onchange = e => takeVideo(e.target.files[0]);
 $("#replaceVideo").onclick = async () => takeVideo(await pickFile("video/*"));
