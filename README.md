@@ -1,5 +1,14 @@
 # Kinoswap
 
+[![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-blue.svg)](LICENSE)
+[![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen.svg)](https://github.com/yahya-iyaseh/kinoswap)
+[![Pull requests welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+> **Kinoswap is open source (AGPL-3.0).** Anyone may use, study, change and share it, including commercially.
+> If you share a changed version, or run one as a service for other people, you must publish your full source code
+> under the same licence. **Please send your fixes and improvements back here as pull requests** so everyone
+> gets them. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 **Tap an object in your video, give it a reference image, get the swapped clip. All on your own computer.**
 
 Kinoswap is a small open-source app for replacing objects in existing video with generative AI.
@@ -208,8 +217,17 @@ This is not legal advice.
 
 ## Licence
 
-Kinoswap is free software under the **[GNU GPL v3.0](LICENSE)**. You may use, study, change and share it,
-including commercially, as long as shared versions stay under the GPL with their source code.
+Kinoswap is free and open-source software under the **[GNU Affero General Public License v3.0](LICENSE)** (AGPL-3.0).
+
+- **You may** use it for anything (including commercial work), study it, change it and share it.
+- **If you share a changed version** (a download, an app, a fork), you must publish its complete source code under AGPL-3.0
+  and keep the copyright and licence notices.
+- **If you run a changed version as an online service** for other people, you must offer those users its complete source
+  code too (AGPL section 13). This is the difference from the plain GPL.
+- **Changes you keep to yourself** don't have to be published. We still ask that you send improvements back as pull
+  requests: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Copyright © 2026 the Kinoswap authors and contributors.
 
 It builds on:
 
@@ -237,5 +255,6 @@ Kinoswap is an independent project, not affiliated with or endorsed by Comfy Org
 
 ## Contributing
 
-Issues and pull requests are welcome, especially Linux and Windows testing, speed measurements on other Macs, and
-new models for the catalog (add the Hugging Face revision, sha256 and licence in `models.py`).
+Kinoswap grows through shared improvements. If you fix or improve something, please send it back as a pull request,
+even a small one. Most wanted: Linux and Windows testing, speed measurements on other Macs, and new models for the
+catalog (add the Hugging Face revision, sha256 and licence in `models.py`). Read [CONTRIBUTING.md](CONTRIBUTING.md) first.

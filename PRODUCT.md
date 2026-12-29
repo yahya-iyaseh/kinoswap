@@ -36,7 +36,7 @@ Replace an object in an existing video with a new object from a reference image.
 - Fast mode (distilled, ~6 steps) and Best quality (~20 steps); 1.3B and optional 14B models.
 - Every result carries C2PA Content Credentials marking it as AI-generated; first run requires accepting responsibility for use.
 - No accounts, no cloud, no telemetry. No content checks on user inputs (user decision).
-- GPL-3.0; distributed as source (git clone + install.sh), no App Store or signing.
+- AGPL-3.0 (was GPL-3.0 before the public release); distributed as source (git clone + install.sh), no App Store or signing.
 
 ## Brand Commitments
 
