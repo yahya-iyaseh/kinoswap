@@ -42,9 +42,11 @@ if [ ! -e "$ENGINE" ] || [ -f "$ENGINE/.kinoswap-managed" ]; then
   uv pip install -q --python "$ENGINE/.venv/bin/python" -r "$ENGINE/requirements.txt"
   for n in "${NODES[@]}"; do set -- $n; r="$ENGINE/custom_nodes/${1#*/}/requirements.txt"
     [ -f "$r" ] && uv pip install -q --python "$ENGINE/.venv/bin/python" -r "$r"; done
+  uv pip install -q --python "$ENGINE/.venv/bin/python" -r engine_nodes/requirements.txt
 else
   echo "Using your existing ComfyUI at $ENGINE (not modified). It needs these custom nodes:"
   for n in "${NODES[@]}"; do echo "  https://github.com/${n%% *}"; done
+  echo "  plus: $ENGINE/.venv/bin/python -m pip install -r $PWD/engine_nodes/requirements.txt"
   echo "  and this app's own nodes: ln -s \"$PWD/engine_nodes\" \"$ENGINE/custom_nodes/kinoswap_nodes\""
 fi
 

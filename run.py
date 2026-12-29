@@ -73,11 +73,17 @@ def frame_at(video, out_png, t=0.0, res="480p"):
     return w, h
 
 
-def _pts(points, w, h):
-    """points: (x, y[, include]) in 0..1 of the frame → SAM2 pixel coords (positive, negative)."""
-    pts = [(p[0], p[1], p[2] if len(p) > 2 else True) for p in points]
-    to = lambda x, y: {"x": int(min(max(x, 0), 1) * (w - 1)), "y": int(min(max(y, 0), 1) * (h - 1))}
-    return [to(x, y) for x, y, inc in pts if inc], [to(x, y) for x, y, inc in pts if not inc]
+def _prompts(points, w, h, start=0.0, box=None):
+    """points: (x, y[, include[, t]]) in 0..1 of the frame, t = video time (s) of the frame it was tapped on → SAM 2
+    prompts in pixels, one per frame of the clip. box: (x0, y0, x1, y1) in 0..1, added to the first prompt."""
+    px = lambda x, y: [int(min(max(x, 0), 1) * (w - 1)), int(min(max(y, 0), 1) * (h - 1))]
+    by = {}
+    for p in points:
+        f = max(0, round(((p[3] if len(p) > 3 and p[3] is not None else start) - start) * FPS))
+        by.setdefault(f, {"frame": f, "pos": [], "neg": []})["pos" if (p[2] if len(p) > 2 else True) else "neg"].append(px(p[0], p[1]))
+    out = [by[f] for f in sorted(by)] or [{"frame": 0, "pos": [], "neg": []}]
+    if box: out[0]["box"] = px(box[0], box[1]) + px(box[2], box[3])
+    return [q for q in out if q["pos"] or q.get("box")]
 
 
 def _put(src, name):
@@ -96,8 +102,8 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     frames = min(int(frames), int((p["duration"] - start) * FPS + 1e-6) or int(frames))  # a clip a little short of the length asked
     frames = max(5, (frames - 1) // 4 * 4 + 1)  # Wan needs 4n+1 frames
     w, h = work_size(p["w"], p["h"], res)
-    pos, neg = _pts(points, w, h)
-    if not pos: raise ValueError("Tap at least once on the object to replace.")
+    prompts = [q for q in _prompts(points, w, h, start) if q["frame"] < frames]
+    if not prompts: raise ValueError("Tap at least once on the object to replace (on a frame inside the clip).")
     model = model or (models() or ["wan2.1_vace_1.3B_fp16.safetensors"])[0]
     wf = json.load(open(HERE / "object_swap_api.json"))
     vname = _put(video, "swap_in")
@@ -110,8 +116,8 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
         prompt = (prompt or "the empty background") + ", nothing in the way, clean empty scene, seamless, natural lighting"
         wf["13"]["inputs"]["text"] = "object, person, item, thing, " + (negative_prompt or wf["13"]["inputs"]["text"])
         negative_prompt = None
-    wf["3"]["inputs"].update(coordinates=json.dumps(pos), neg_coordinates=json.dumps(neg), width=w, height=h)
-    if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]  # only when present: SAM2 node crashes on an empty list
+    del wf["3"]  # taps on any frame of the clip; tracked forward and backward from there
+    wf["5"] = {"class_type": "KinoswapSegment", "inputs": {"sam2_model": ["4", 0], "image": ["1", 0], "prompts": json.dumps(prompts)}}
     wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))
     remover = not image and remover_installed()
     if shape == "box" or (not image and not remover):  # an outline-shaped hole makes VACE paint an object of that shape back in
@@ -240,27 +246,40 @@ def lora_installed(name):
     return (ROOT / "models" / "loras" / name).exists()
 
 
-def _sam_mask(png, points, sam="base"):
-    """SAM2 mask (PNG path, white = selected) for one image from 0..1 points."""
-    from PIL import Image
-    w, h = Image.open(png).size
-    pos, neg = _pts(points, w, h)
-    name = _put(png, "swap_frame")
-    wf = {"1": {"class_type": "LoadImage", "inputs": {"image": name}},
-          "3": {"class_type": "PointsEditor", "inputs": {"points_store": "{}", "coordinates": json.dumps(pos), "neg_coordinates": json.dumps(neg),
-                "bbox_store": "{}", "bboxes": "[]", "bbox_format": "xyxy", "width": w, "height": h, "normalize": False}},
-          "4": {"class_type": "DownloadAndLoadSAM2Model", "inputs": {"model": SAM.get(sam, SAM["base"]), "segmentor": "single_image",
-                "device": DEVICE, "precision": "fp32"}},
-          "5": {"class_type": "Sam2Segmentation", "inputs": {"sam2_model": ["4", 0], "image": ["1", 0], "keep_model_loaded": True,
-                "coordinates_positive": ["3", 0]}},
-          "6": {"class_type": "MaskToImage", "inputs": {"mask": ["5", 0]}},
-          "7": {"class_type": "PreviewImage", "inputs": {"images": ["6", 0]}}}
-    if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]
+def _run_images(wf):
     gen = run(wf, poll=0.1)
     try:
         while True: next(gen)
     except StopIteration as done:
-        return done.value["images"][0]
+        return done.value["images"]
+
+
+def _sam_mask(png, points, sam="base", box=None):
+    """SAM 2 mask (PNG path, white = selected) for one image from 0..1 taps and/or a box."""
+    from PIL import Image
+    w, h = Image.open(png).size
+    prompts = _prompts([p[:3] for p in points], w, h, box=box)
+    if not prompts: raise ValueError("Tap on the object, or drag a box around it.")
+    wf = {"1": {"class_type": "LoadImage", "inputs": {"image": _put(png, "swap_frame")}},
+          "4": {"class_type": "DownloadAndLoadSAM2Model", "inputs": {"model": SAM.get(sam, SAM["base"]), "segmentor": "single_image",
+                "device": DEVICE, "precision": "fp32"}},
+          "5": {"class_type": "KinoswapSegment", "inputs": {"sam2_model": ["4", 0], "image": ["1", 0], "prompts": json.dumps(prompts[:1])}},
+          "6": {"class_type": "MaskToImage", "inputs": {"mask": ["5", 0]}},
+          "7": {"class_type": "PreviewImage", "inputs": {"images": ["6", 0]}}}
+    return _run_images(wf)[0]
+
+
+def _matte(png):
+    """BiRefNet alpha matte (PNG path) of the main subject."""
+    wf = {"1": {"class_type": "LoadImage", "inputs": {"image": _put(png, "swap_ref")}},
+          "2": {"class_type": "KinoswapRemoveBackground", "inputs": {"image": ["1", 0]}},
+          "3": {"class_type": "MaskToImage", "inputs": {"mask": ["2", 0]}},
+          "4": {"class_type": "PreviewImage", "inputs": {"images": ["3", 0]}}}
+    return _run_images(wf)[0]
+
+
+def matte_installed():
+    return (ROOT / "models/birefnet/model.safetensors").exists()
 
 
 def _ancestors(wf, node):
@@ -289,16 +308,42 @@ def select_preview(png, points, sam="base"):
     return _sam_mask(png, points, sam)
 
 
-def cutout(image, points, out_png, sam="base", pad=0.12):
-    """Reference cleanup: keep only the tapped object, on white, cropped around it (VACE likes clean references)."""
-    from PIL import Image, ImageFilter
+def cutout(image, points, out_png, sam="base", pad=0.12, box=None):
+    """Reference cleanup: keep only the object, on white, cropped around it (VACE likes clean references).
+    No taps and no box: the main subject (BiRefNet if installed, else SAM 2 from the centre). Taps / box: SAM 2 picks the
+    object, and BiRefNet's finer edges are used inside it when the two agree."""
+    from PIL import Image, ImageChops, ImageFilter
     im = Image.open(image).convert("RGB")
     src = pathlib.Path(out_png).with_suffix(".src.png"); im.save(src)
-    m = Image.open(_sam_mask(src, points, sam)).convert("L").resize(im.size).filter(ImageFilter.GaussianBlur(1))
-    box = m.point(lambda v: 255 if v > 127 else 0).getbbox()
-    if not box: raise ValueError("Nothing selected in the reference image. Tap on the object.")
+    load = lambda f, size=im.size: Image.open(f).convert("L").resize(size)
+    fine = None
+    if matte_installed():  # BiRefNet on the whole image, or only inside the box (a box makes "the main subject" unambiguous)
+        W, H = im.size
+        x0, y0, x1, y1 = (int(box[0] * W), int(box[1] * H), int(box[2] * W) + 1, int(box[3] * H) + 1) if box else (0, 0, W, H)
+        crop = pathlib.Path(out_png).with_suffix(".crop.png"); im.crop((x0, y0, x1, y1)).save(crop)
+        fine = Image.new("L", im.size, 0); fine.paste(load(_matte(crop), (x1 - x0, y1 - y0)), (x0, y0))
+    if points and not box and not any(len(q) < 3 or q[2] for q in points):  # only remove taps: trim the automatic result
+        import numpy as np
+        base = np.array(fine if fine is not None else load(_sam_mask(src, [[.5, .5, True]], sam))) > 127
+        ys, xs = np.nonzero(base)
+        if len(ys):  # a keep tap on the automatic object: its pixel nearest the centre of mass
+            i = int(((ys - ys.mean()) ** 2 + (xs - xs.mean()) ** 2).argmin())
+            points = [[xs[i] / im.width, ys[i] / im.height, True], *points]
+    if points:  # taps: SAM 2 decides which object (and which parts); the matte only sharpens its edges where they agree
+        m = load(_sam_mask(src, points, sam, box))
+        if fine is not None:
+            both = ImageChops.multiply(fine, m.filter(ImageFilter.MaxFilter(9)))
+            hard = lambda x: sum(x.point(lambda v: 1 if v > 127 else 0).getdata())
+            m = both if hard(both) > 0.6 * hard(m) else m.filter(ImageFilter.GaussianBlur(1))
+        else: m = m.filter(ImageFilter.GaussianBlur(1))
+    elif fine is not None: m = fine
+    else: m = load(_sam_mask(src, [] if box else [[.5, .5, True]], sam, box)).filter(ImageFilter.GaussianBlur(1))
+    box_ = m.point(lambda v: 255 if v > 127 else 0).getbbox()
+    if not box_: raise ValueError("Nothing selected in the reference image. Tap on the object or drag a box around it.")
     out = Image.composite(im, Image.new("RGB", im.size, "white"), m)
-    x0, y0, x1, y1 = box
+    white = Image.new("L", im.size, 255)
+    Image.merge("RGBA", (white, white, white, m)).save(pathlib.Path(out_png).with_suffix(".mask.png"))  # for the editor's overlay
+    x0, y0, x1, y1 = box_
     p = int(max(x1 - x0, y1 - y0) * pad)
     side = max(x1 - x0, y1 - y0) + 2 * p
     canvas = Image.new("RGB", (side, side), "white")  # square, object centred

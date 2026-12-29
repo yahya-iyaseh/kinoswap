@@ -34,9 +34,19 @@ const gb = b => (b / 1e9).toFixed(b < 1e9 ? 2 : 1) + " GB";
 // ---------- state ----------
 const S = {
   state: null, video: null, frame: null, points: [], mask: null, maskReq: 0, start: 0, frames: 33, res: "480p", fast: true, shape: "box",
-  ref: null, refPoints: [], cut: null, running: false, result: null, mode: "add", ai: null, lastArgs: null, autoRetried: false,
+  ref: null, refPoints: [], refBox: null, refHist: [], isoMode: "add", isoReq: 0, at: 0, cut: null, running: false, result: null, mode: "add", ai: null, lastArgs: null, autoRetried: false,
 };
 const segLen = () => S.frames / FPS;
+// Taps belong to a frame: [x, y, include, t] (t = video time, on the 1/FPS grid). The shown frame is S.at, anywhere in the clip,
+// so an object that only appears later can be tapped there; tracking then runs forward and backward from it.
+const snap = t => Math.round(t * FPS) / FPS;
+const onFrame = p => Math.abs((p[3] ?? S.at) - S.at) < 1e-3;
+const here = () => S.points.filter(onFrame);
+function fitWindow() {  // keep the shown frame inside the clip; taps left outside it move to the shown frame
+  const end = S.start + Math.min(segLen(), S.video.duration) - 1 / FPS;
+  S.at = snap(Math.min(Math.max(S.at, S.start), Math.max(S.start, end)));
+  for (const p of S.points) if (p[3] < S.start - 1e-3 || p[3] > end + 1e-3) p[3] = S.at;
+}
 
 // ---------- tabs ----------
 function show(view) {
@@ -88,7 +98,7 @@ $("#acceptBtn").onclick = async () => { await call("/api/accept", {}); $("#gate"
 // ---------- video ----------
 const video = $("#video"), overlay = $("#overlay"), ctx = overlay.getContext("2d");
 async function setVideo(v) {
-  S.video = v; S.points = []; S.mask = null; S.frame = null; S.result = null; S.start = 0;
+  S.video = v; S.points = []; S.mask = null; S.frame = null; S.result = null; S.start = 0; S.at = 0;
   $("#videoDrop").classList.add("hidden"); $("#setupCard").classList.add("hidden");
   $("#viewport").classList.remove("hidden"); $("#timeline").classList.remove("hidden");
   $("#replaceVideo").hidden = false;
@@ -112,7 +122,7 @@ async function loadStrip() {
   } catch { $("#strip").innerHTML = ""; }
 }
 async function grabFrame() {
-  const r = await call("/api/frame", { video: S.video.path, t: S.start, res: S.res });
+  const r = await call("/api/frame", { video: S.video.path, t: S.at, res: S.res });
   S.frame = r;
   if (S.points.length) select(); else draw();
 }
@@ -194,7 +204,7 @@ function draw() {
     }
   }
   const dpr = devicePixelRatio || 1;
-  for (const [x, y, inc] of S.points) {
+  for (const [x, y, inc] of here()) {
     const cx = x * w, cy = y * h, r = 7 * dpr;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = inc ? "#ffd60a" : "#ff6961"; ctx.fill();
     ctx.lineWidth = 2.5 * dpr; ctx.strokeStyle = "#fff"; ctx.stroke();
@@ -218,23 +228,28 @@ function playSweep() {
 }
 overlay.addEventListener("pointerdown", e => {
   if (!S.frame || S.running) return;
+  if (!video.paused) return togglePlay();  // first tap while playing stops on this frame; tap again to select
   closeTrack();
   const r = overlay.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   const inc = !(e.altKey || S.mode === "remove");
   if (!inc && !S.points.some(p => p[2])) { toast("Tap the object first, then use Exclude to trim the selection."); return; }
-  S.points.push([x, y, inc]); draw(); select();
+  S.points.push([x, y, inc, S.at]); draw(); select(); drawTrack();
 });
 async function select() {
   $("#undoBtn").disabled = $("#clearBtn").disabled = !S.points.length;
   $("#trackBtn").disabled = !S.points.some(p => p[2]);
-  $("#stageHint").textContent = S.points.length ? "Tap again to add, ⌥-tap or Exclude to remove" : `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"}`;
-  if (!S.points.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
+  const pts = here(), elsewhere = S.points.length > pts.length;
+  $("#stageHint").textContent = pts.length ? "Tap again to add, ⌥-tap or Exclude to remove"
+    : elsewhere ? "Selected on another frame (yellow marks on the timeline). Tap here to correct the tracking, or press Preview tracking"
+    : `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"} · not in view? Play or drag inside the yellow frame to find it`;
+  drawTrack();
+  if (!pts.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
   const id = ++S.maskReq;
   $("#selText").textContent = S.running ? "Selecting after the current swap…" : "Selecting…";
   $("#selSpin").classList.remove("hidden");
   try {
-    const r = await call("/api/select", { frame: S.frame.path, points: S.points, sam: $("#samLarge").checked ? "large" : "base" });
+    const r = await call("/api/select", { frame: S.frame.path, points: pts.map(p => p.slice(0, 3)), sam: $("#samLarge").checked ? "large" : "base" });
     if (id !== S.maskReq) return;
     const img = new Image(); img.src = r.url; await img.decode();
     const first = !S.mask; S.mask = img; prepMask(img); draw(); if (first) playSweep();
@@ -242,7 +257,8 @@ async function select() {
   finally { if (id === S.maskReq) $("#selSpin").classList.add("hidden"); updateGo(); }
 }
 new ResizeObserver(() => { if (S.mask) { prepMask(S.mask); draw(); } }).observe(overlay);
-$("#undoBtn").onclick = () => { S.points.pop(); select(); };
+$("#undoBtn").onclick = undo;
+function undo() { const p = S.points.pop(); if (p && !onFrame(p)) seekTo(p[3]); else select(); }
 $("#trackBtn").onclick = () => busy($("#trackBtn"), async () => {
   video.pause();
   const r = await call("/api/track", { video: S.video.path, frame: S.frame.path, points: S.points, frames: S.frames, start: S.start,
@@ -270,16 +286,26 @@ function drawTrack() {
   $("#segRange").style.left = (S.start / d * 100) + "%";
   $("#segRange").style.width = (L / d * 100) + "%";
   track.setAttribute("aria-valuenow", S.start.toFixed(1)); track.setAttribute("aria-valuetext", `Starts at ${S.start.toFixed(1)} s`);
-  $("#playhead").style.left = (video.currentTime / d * 100) + "%";
+  $("#playhead").style.left = ((video.paused ? S.at : video.currentTime) / d * 100) + "%";
+  const marks = [...new Set(S.points.filter(p => p[2]).map(p => p[3]))];
+  $("#tapMarks").innerHTML = marks.map(t => `<i style="left:${t / d * 100}%"></i>`).join("");
   $("#timeText").textContent = fmtTime(video.currentTime);
 }
-let scrubbing = false;
+// Drag outside the yellow frame: move the clip. Inside it: move the playhead to the frame to tap on.
+let scrubbing = false, scrubFrame = false;
 function scrubTo(e) {
-  const r = track.getBoundingClientRect(), d = S.video.duration;
-  const t = Math.max(0, Math.min(d - Math.min(segLen(), d), (e.clientX - r.left) / r.width * d - segLen() / 2));
-  S.start = Math.round(t * FPS) / FPS; video.pause(); video.currentTime = S.start; drawTrack();
+  const r = track.getBoundingClientRect(), d = S.video.duration, at = (e.clientX - r.left) / r.width * d;
+  if (scrubFrame) S.at = at;
+  else { S.start = snap(Math.max(0, Math.min(d - Math.min(segLen(), d), at - segLen() / 2))); S.at = S.start; }
+  fitWindow(); video.pause(); video.currentTime = S.at; drawTrack();
 }
-track.addEventListener("pointerdown", e => { if (!S.video || S.running) return; scrubbing = true; track.setPointerCapture(e.pointerId); S.mask = null; draw(); scrubTo(e); });
+function seekTo(t) { S.at = t; fitWindow(); video.pause(); video.currentTime = S.at; S.mask = null; drawTrack(); grabFrame(); }
+track.addEventListener("pointerdown", e => {
+  if (!S.video || S.running) return;
+  const r = track.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * S.video.duration;
+  scrubFrame = at >= S.start && at <= S.start + segLen();
+  scrubbing = true; track.setPointerCapture(e.pointerId); S.mask = null; draw(); scrubTo(e);
+});
 track.addEventListener("pointermove", e => scrubbing && scrubTo(e));
 let keyT;
 track.addEventListener("keydown", e => {
@@ -287,7 +313,7 @@ track.addEventListener("keydown", e => {
   const d = { ArrowLeft: -1 / FPS * 4, ArrowRight: 1 / FPS * 4, Home: -1e9, End: 1e9 }[e.key]; if (d === undefined) return;
   e.preventDefault(); S.mask = null;
   S.start = Math.max(0, Math.min(S.video.duration - Math.min(segLen(), S.video.duration), S.start + d));
-  S.start = Math.round(S.start * FPS) / FPS; video.pause(); video.currentTime = S.start; drawTrack();
+  S.start = snap(S.start); S.at = S.start; fitWindow(); video.pause(); video.currentTime = S.at; drawTrack();
   clearTimeout(keyT); keyT = setTimeout(() => { grabFrame(); estimate(); }, 350);
 });
 track.addEventListener("pointerup", () => { if (!scrubbing) return; scrubbing = false; grabFrame(); estimate(); });
@@ -298,13 +324,13 @@ function togglePlay() {
   if (video.paused) {
     if (video.currentTime < S.start || video.currentTime >= S.start + segLen() - .05) video.currentTime = S.start;
     video.play(); draw();
-  } else { video.pause(); video.currentTime = S.start; }
+  } else { video.pause(); seekTo(video.currentTime); }  // pausing picks this frame: tap the object here
 }
 video.addEventListener("play", () => { $("#playBtn use").setAttribute("href", "#i-pause"); $("#stageHint").style.opacity = 0; });
 video.addEventListener("pause", () => { $("#playBtn use").setAttribute("href", "#i-play"); $("#stageHint").style.opacity = 1; draw(); });
 (function tick() {
   if (S.video && !video.paused) {
-    if (video.currentTime >= S.start + segLen()) { video.pause(); video.currentTime = S.start; }
+    if (video.currentTime >= S.start + segLen()) { video.pause(); video.currentTime = S.at; }
     drawTrack();
   }
   requestAnimationFrame(tick);
@@ -313,7 +339,7 @@ $("#playBtn").onclick = togglePlay;
 document.addEventListener("keydown", e => {
   if (e.target.matches("input, textarea, select")) return;
   if (e.code === "Space" && $("#view-create").classList.contains("active")) { e.preventDefault(); S.result ? toggleCompare() : togglePlay(); }
-  if ((e.metaKey || e.ctrlKey) && e.key === "z" && S.points.length && !S.result) { e.preventDefault(); S.points.pop(); select(); }
+  if ((e.metaKey || e.ctrlKey) && e.key === "z" && S.points.length && !S.result) { e.preventDefault(); undo(); }
   if (!e.metaKey && !e.ctrlKey && !e.altKey && S.video && !S.result && $("#view-create").classList.contains("active")) {
     if (e.key === "s") $("#modeSeg [data-mode=add]").click();
     if (e.key === "e") $("#modeSeg [data-mode=remove]").click();
@@ -326,56 +352,100 @@ let refImgEl = null;
 async function takeRef(file) {
   if (!file) return;
   try {
-    S.ref = await upload(file); S.refPoints = []; S.cut = null;
+    S.ref = await upload(file); S.refPoints = []; S.refBox = null; S.refHist = []; S.cut = null; S.cutMask = null; S.isoReq++;
     $("#imgDrop").classList.add("hidden"); $("#ref").classList.remove("hidden");
     if (!refImgEl) { refImgEl = new Image(); refImgEl.alt = "Reference image"; refBox.prepend(refImgEl); }
-    refImgEl.src = S.ref.url;
-    if ($("#isolate").checked) isolate([[.5, .5, true]]);
+    refImgEl.src = S.ref.url; $("#isoImg").src = S.ref.url;
+    if ($("#isolate").checked) isolate();
     drawRef(); updateGo();
     if (S.ai?.enabled && !$("#prompt").value.trim()) aiWrite(true);
   } catch (e) { toast(e.message, true); }
 }
 $("#imgInput").onchange = e => takeRef(e.target.files[0]);
 $("#refChange").onclick = async () => takeRef(await pickFile("image/*"));
-function drawRef() {
-  const r = refBox.getBoundingClientRect(), dpr = devicePixelRatio || 1, c = refOv.getContext("2d");
-  refOv.width = r.width * dpr; refOv.height = r.height * dpr; c.clearRect(0, 0, refOv.width, refOv.height);
-  if (!$("#isolate").checked || S.cut || !S.ref) return;
-  // map image-relative points onto the contained image box
-  const { x, y, w, h } = refRect();
-  for (const [px, py] of S.refPoints) { c.beginPath(); c.arc((x + px * w) * dpr, (y + py * h) * dpr, 5 * dpr, 0, 7); c.fillStyle = "#ffd60a"; c.fill(); c.lineWidth = 2 * dpr; c.strokeStyle = "#fff"; c.stroke(); }
-}
-function refRect() {
-  const r = refBox.getBoundingClientRect(), k = Math.min(r.width / S.ref.w, r.height / S.ref.h);
-  const w = S.ref.w * k, h = S.ref.h * k; return { x: (r.width - w) / 2, y: (r.height - h) / 2, w, h };
-}
-refOv.addEventListener("pointerdown", e => {
-  if (!S.ref || !$("#isolate").checked) return;
-  const b = refBox.getBoundingClientRect(), { x, y, w, h } = refRect();
-  const px = (e.clientX - b.left - x) / w, py = (e.clientY - b.top - y) / h;
-  if (px < 0 || py < 0 || px > 1 || py > 1) return;
-  if (S.cut) { S.cut = null; S.refPoints = []; refImgEl.src = S.ref.url; }  // tapping again starts a new cut-out
-  S.refPoints.push([px, py, true]); drawRef(); isolate(S.refPoints);
-});
-async function isolate(points) {
-  S.refPoints = points; $("#refSpin").classList.remove("hidden");
+function drawRef() { refOv.getContext("2d").clearRect(0, 0, refOv.width, refOv.height); }
+// The thumbnail is too small to tap on: clicking it opens a large editor (taps to keep / remove, drag a box, Automatic).
+refOv.addEventListener("click", () => { if (S.ref && $("#isolate").checked) openIso(); });
+$("#isoOpen").onclick = openIso;
+async function isolate() {
+  const id = ++S.isoReq; $("#refSpin").classList.remove("hidden"); $("#isoSpin").classList.remove("hidden");
+  const auto = !S.refPoints.length && !S.refBox;
+  $("#isolateHint").textContent = "Finding the object…";
   try {
-    const r = await call("/api/cutout", { image: S.ref.path, points, sam: $("#samLarge").checked ? "large" : "base" });
-    S.cut = r; refImgEl.src = r.url; $("#isolateHint").textContent = "Isolated. Tap the image to pick a different part.";
-  } catch (e) { toast(e.message, true); S.cut = null; }
-  finally { $("#refSpin").classList.add("hidden"); drawRef(); }
+    const r = await call("/api/cutout", { image: S.ref.path, points: S.refPoints, box: S.refBox, sam: $("#samLarge").checked ? "large" : "base" });
+    if (id !== S.isoReq) return;
+    S.cut = r; refImgEl.src = r.url;
+    const m = new Image(); m.src = r.mask_url; await m.decode(); S.cutMask = m;
+    $("#isolateHint").textContent = auto ? (S.state?.matte ? "Isolated automatically. Not right? Fix the selection." : "Isolated. For more accurate edges, install the Background remover in Models.")
+      : "Isolated with your taps.";
+    $("#isoOpen").classList.remove("hidden");
+  } catch (e) { if (id === S.isoReq) { toast(e.message, true); S.cut = null; S.cutMask = null; } }
+  finally { if (id === S.isoReq) { $("#refSpin").classList.add("hidden"); $("#isoSpin").classList.add("hidden"); drawIso(); } }
 }
 $("#isolate").onchange = e => {
   refBox.classList.toggle("picking", e.target.checked);
   if (!S.ref) return;
-  if (e.target.checked) { $("#isolateHint").textContent = "Finding the object…"; isolate([[.5, .5, true]]); }
-  else { S.cut = null; refImgEl.src = S.ref.url; $("#isolateHint").textContent = "Removes the background so only the object guides the swap."; drawRef(); }
+  if (e.target.checked) isolate();
+  else { S.isoReq++; S.cut = null; S.cutMask = null; refImgEl.src = S.ref.url; $("#isoOpen").classList.add("hidden"); $("#isolateHint").textContent = "Removes the background so only the object guides the swap."; drawRef(); }
 };
+
+const isoStage = $("#isoStage"), isoOv = $("#isoOv"), isoImg = $("#isoImg");
+function openIso() { $("#isoModal").classList.remove("hidden"); requestAnimationFrame(drawIso); }
+function isoRect() {  // where the contained image sits inside the stage (CSS px)
+  const r = isoStage.getBoundingClientRect(), k = Math.min(r.width / S.ref.w, r.height / S.ref.h);
+  const w = S.ref.w * k, h = S.ref.h * k; return { x: (r.width - w) / 2, y: (r.height - h) / 2, w, h };
+}
+function drawIso(drag) {
+  if ($("#isoModal").classList.contains("hidden") || !S.ref) return;
+  const r = isoStage.getBoundingClientRect(), dpr = devicePixelRatio || 1, c = isoOv.getContext("2d");
+  isoOv.width = r.width * dpr; isoOv.height = r.height * dpr; c.scale(dpr, dpr);
+  const { x, y, w, h } = isoRect();
+  if (S.cutMask) {  // dim everything that isn't kept
+    c.fillStyle = "rgba(0,0,0,.62)"; c.fillRect(x, y, w, h);
+    c.globalCompositeOperation = "destination-out"; c.drawImage(S.cutMask, x, y, w, h); c.globalCompositeOperation = "source-over";
+  }
+  const box = drag || S.refBox;
+  if (box) { c.setLineDash([6, 4]); c.lineWidth = 2; c.strokeStyle = "#ffd60a"; c.strokeRect(x + box[0] * w, y + box[1] * h, (box[2] - box[0]) * w, (box[3] - box[1]) * h); c.setLineDash([]); }
+  for (const [px, py, inc] of S.refPoints) {
+    const cx = x + px * w, cy = y + py * h;
+    c.beginPath(); c.arc(cx, cy, 7, 0, 7); c.fillStyle = inc ? "#ffd60a" : "#ff6961"; c.fill(); c.lineWidth = 2.5; c.strokeStyle = "#fff"; c.stroke();
+    c.beginPath(); c.strokeStyle = inc ? "#1d1700" : "#fff"; c.lineWidth = 2; c.moveTo(cx - 3.5, cy); c.lineTo(cx + 3.5, cy);
+    if (inc) { c.moveTo(cx, cy - 3.5); c.lineTo(cx, cy + 3.5); } c.stroke();
+  }
+}
+let isoDown = null;
+const isoAt = e => { const b = isoStage.getBoundingClientRect(), { x, y, w, h } = isoRect();
+  return [Math.min(1, Math.max(0, (e.clientX - b.left - x) / w)), Math.min(1, Math.max(0, (e.clientY - b.top - y) / h))]; };
+const isoBox = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+isoOv.addEventListener("pointerdown", e => { isoDown = { at: isoAt(e), x: e.clientX, y: e.clientY, alt: e.altKey }; isoOv.setPointerCapture(e.pointerId); });
+isoOv.addEventListener("pointermove", e => { if (isoDown && Math.hypot(e.clientX - isoDown.x, e.clientY - isoDown.y) > 6) drawIso(isoBox(isoDown.at, isoAt(e))); });
+isoOv.addEventListener("pointerup", e => {
+  if (!isoDown) return; const d = isoDown; isoDown = null;
+  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) S.refBox = isoBox(d.at, isoAt(e));
+  else {
+    const inc = !(d.alt || S.isoMode === "remove");
+    if (!inc && !S.refPoints.some(p => p[2]) && !S.refBox && !S.cut) return toast("Tap the object first (or drag a box around it), then remove parts.");
+    S.refPoints.push([...d.at, inc]);
+  }
+  S.refHist = [...(S.refHist || []), Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 ? "box" : "pt"];
+  drawIso(); isolate();
+});
+$$("#isoMode button").forEach(b => b.onclick = () => { S.isoMode = b.dataset.mode; pressed("isoMode", b); });
+$("#isoAuto").onclick = () => { S.refPoints = []; S.refBox = null; S.refHist = []; drawIso(); isolate(); };
+$("#isoUndo").onclick = () => {
+  const last = (S.refHist || []).pop(); if (!last) return;
+  if (last === "box") S.refBox = null; else S.refPoints.pop();
+  drawIso(); isolate();
+};
+$("#isoDone").onclick = () => $("#isoModal").classList.add("hidden");
+$("#isoModal").addEventListener("click", e => { if (e.target.id === "isoModal") $("#isoModal").classList.add("hidden"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#isoModal").classList.add("hidden"); });
+new ResizeObserver(() => drawIso()).observe(isoStage);
 
 // ---------- settings ----------
 function pressed(group, b) { $$(`#${group} button`).forEach(x => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", x === b); }); }
 function segPick(id, attr, fn) { $$(`#${id} button`).forEach(b => b.onclick = () => { pressed(id, b); fn(b.dataset[attr]); estimate(); updateGo(); }); }
-function pickLen(f) { S.frames = +f; pressed("lenSeg", $(`#lenSeg button[data-f="${S.frames}"]`)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); drawTrack(); } }
+function pickLen(f) { S.frames = +f; pressed("lenSeg", $(`#lenSeg button[data-f="${S.frames}"]`)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); const a = S.at; fitWindow(); drawTrack(); if (a !== S.at) grabFrame(); } }
 segPick("lenSeg", "f", pickLen);
 segPick("speedSeg", "fast", v => S.fast = v === "1");
 segPick("shapeSeg", "shape", v => { S.shape = v; draw(); });
@@ -457,7 +527,7 @@ segPick("taskSeg", "task", t => {
   $("#promptH").textContent = rm ? "What's behind it" : "Describe it";
   $("#promptHint").textContent = rm ? "Optional. Helps fill the gap, e.g. “an empty wooden table”." : "What it is, how it looks, and how it sits in the scene.";
   $("#prompt").placeholder = rm ? "An empty wooden table, soft daylight" : PROMPT_TIP;
-  $("#goBtn").textContent = rm ? "Remove" : "Swap"; if (!S.points.length) $("#stageHint").textContent = `Tap the object you want to ${t}`;
+  $("#goBtn").textContent = rm ? "Remove" : "Swap"; if (!S.points.length) $("#stageHint").textContent = `Tap the object you want to ${t} · not in view? Play or drag inside the yellow frame to find it`;
   $("#promptAi").classList.toggle("hidden", rm || !S.ai?.enabled);
   updateGo(); draw();
 });
@@ -605,7 +675,7 @@ function openResult(it) {
 $("#openResults").onclick = () => call("/api/open_folder", { which: "results" });
 
 // ---------- models ----------
-const GROUPS = [["Essentials", m => m.required], ["Better quality", m => m.key === "vace14"], ["Faster", m => m.key.startsWith("fast") && !m.required], ["More precise selection", m => m.key === "sam2l"], ["Cleaner removal", m => m.key === "remover"]];
+const GROUPS = [["Essentials", m => m.required], ["Better quality", m => m.key === "vace14"], ["Faster", m => m.key.startsWith("fast") && !m.required], ["More precise selection", m => m.key === "sam2l" || m.key === "birefnet"], ["Cleaner removal", m => m.key === "remover"]];
 let modelPoll;
 async function loadModels() {
   const r = await call("/api/models");
@@ -781,7 +851,7 @@ $("#askForm").onsubmit = e => {
     const r = await call("/api/ai/ask", { frame: S.frame.path, text, image: S.ref ? (S.cut ? S.cut.path : S.ref.path) : null });
     if ((r.remove ? "remove" : "replace") !== (S.task || "replace")) $(`#taskSeg [data-task=${r.remove ? "remove" : "replace"}]`).click();
     if (r.prompt) { $("#prompt").value = r.prompt; }
-    if (r.points?.length) { S.points = r.points.map(([x, y]) => [x, y, true]); select(); }
+    if (r.points?.length) { S.points = r.points.map(([x, y]) => [x, y, true, S.at]); select(); }
     $("#askNote").textContent = r.note || "Done. Check the selection on the frame.";
     updateGo();
   });

@@ -42,20 +42,25 @@ On first start you'll be asked to accept responsibility for how you use the tool
 - `./build_app.sh` (macOS) adds a **Kinoswap** app to `/Applications` with its own Dock icon. It's built on your
   Mac, so it needs no signing and Gatekeeper doesn't block it.
 - Already use ComfyUI? `COMFYUI_DIR=/path/to/ComfyUI ./install.sh` reuses it without modifying it
-  (you'll need the five custom node packs it lists, plus a link to this app's own nodes; the installer prints both, and
+  (you'll need the five custom node packs it lists, a link to this app's own nodes and their one extra package, timm; the installer prints all three, and
   Kinoswap is fastest on Apple Silicon with torch 2.16 or newer). Kinoswap runs its engine on port 8189, so it never touches a
   ComfyUI you have open on 8188.
 - **Update:** `git pull && ./install.sh`. **Uninstall:** delete the folder.
 
 ## How to use
 
-1. **Drop a video** on the window (MP4, MOV, MKV, WebM…; iPhone HDR and 4K are converted to a standard copy first). Drag along the filmstrip (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
+1. **Drop a video** on the window (MP4, MOV, MKV, WebM…; iPhone HDR and 4K are converted to a standard copy first). Drag along the filmstrip outside the yellow frame (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
    10 s clips are made in overlapping 5 s windows that share your reference, so they take about three times as long.
 2. **Tap the object** you want to replace. It lifts out with a glow, like "lift subject" on a phone. Tap again to add
    to the selection; hold **⌥** (or switch to **Exclude**, key **E**; **S** goes back to Select) and tap to remove a part. **⌘Z** undoes a tap.
+   The object doesn't have to be in the first frame: pause where it's visible, or drag inside the yellow frame, and tap
+   it there. It's tracked forward and backward from that frame; frames where it isn't in view stay untouched. Yellow dots
+   on the filmstrip show where you tapped. If tracking loses the object, go to that frame and tap it again.
 3. Optional: **Preview tracking** shows in a few seconds how the selection follows the object through the clip.
-4. **Add a reference image** of the new object. **Isolate object** removes its background (tap the image to pick a
-   different part). **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
+4. **Add a reference image** of the new object. **Isolate object** removes its background automatically. If it picked the
+   wrong thing, click the image (or **Fix the selection…**) to open a larger editor: tap the object to keep it, drag a box
+   around it, or switch to **Remove** (or hold ⌥) and tap a part to take it out. **Automatic** starts over. Install the
+   **Background remover** (BiRefNet, 0.44 GB) in **Models** for clean edges. **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
 5. Press **Swap**. You'll see each stage and the time left, and can cancel at any point.
 6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
    (new seed), **Swap more** to replace a second thing in the result, or **Full video** to save the whole original video
@@ -156,6 +161,7 @@ Create shows the same note.
 | [Wan2.1 VACE 14B, Q4 GGUF](https://huggingface.co/QuantStack/Wan2.1_14B_VACE-GGUF) | 11.6 GB | Apache-2.0 | optional |
 | [Lightx2v fast mode for 14B](https://huggingface.co/Kijai/WanVideo_comfy) | 0.32 GB | Apache-2.0 | optional |
 | [SAM 2.1 large](https://huggingface.co/Kijai/sam2-safetensors) | 0.9 GB | Apache-2.0 | optional |
+| [BiRefNet background remover](https://huggingface.co/ZhengPeng7/BiRefNet) | 0.44 GB | MIT | optional |
 | [MiniMax-Remover](https://huggingface.co/zibojia/minimax-remover) ([Kijai's conversion](https://huggingface.co/Kijai/WanVideo_comfy)) | 2.25 GB | **CC-BY-NC-4.0, non-commercial only** | optional |
 
 Check each model's licence before commercial use.

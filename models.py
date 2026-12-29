@@ -40,6 +40,13 @@ CATALOG = [
       repo="Kijai/sam2-safetensors", rev="f885607d88bb3f9145efa49c3e3c50a9e5bf13eb",
       file="sam2.1_hiera_base_plus.safetensors", folder="sam2", size=323474320,
       sha256="eb4b5f725c8b68205aa05bbe6b27efc628b18b4b9c7b9bb8218991b86b9a4932", license="Apache-2.0", mem_gb=16),
+    M(key="birefnet", title="Background remover (BiRefNet)", info="Accurate isolation of the reference object, fine edges included.", required=False,
+      repo="ZhengPeng7/BiRefNet", rev="ee8863f3d5a45cee9a24359528309b5b8b8ced06",
+      file="model.safetensors", folder="birefnet", size=444473596,
+      sha256="9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154", license="MIT", mem_gb=16,
+      extra=[("config.json", "c97ea21569daf66b205491a4635147dd3bc42c7c168b89d7d75b53f67ef548ae"),  # its model code, same commit
+             ("BiRefNet_config.py", "e7b8c2a74f6cea6a59553d517f71d47f2c1d90e670a13416af17c25fe2f3dc52"),
+             ("birefnet.py", "208771ae626f653d64128fbf2d6ac9f8e645c5cc5e286258a73ec3322bbfe5ef")]),
     M(key="sam2l", title="Object selector · precise (SAM 2.1 large)", info="Sharper selection on thin or detailed objects.", required=False,
       repo="Kijai/sam2-safetensors", rev="f885607d88bb3f9145efa49c3e3c50a9e5bf13eb",
       file="sam2.1_hiera_large.safetensors", folder="sam2", size=897893808,
@@ -81,6 +88,11 @@ def download(key):
     dest = path(key)
     if dest.exists(): return
     dest.parent.mkdir(parents=True, exist_ok=True)
+    for name, digest in m.get("extra", []):  # small companion files (configs, model code): fetched whole, checked, before the weights
+        req = urllib.request.Request(f"https://huggingface.co/{m['repo']}/resolve/{m['rev']}/{name}", headers={"User-Agent": "kinoswap"})
+        body = urllib.request.urlopen(req, timeout=60).read()
+        if hashlib.sha256(body).hexdigest() != digest: raise RuntimeError(f"{name} failed its checksum. Try again.")
+        (dest.parent / name).write_bytes(body)
     part = dest.with_name(dest.name + ".part")
     done, sha = 0, hashlib.sha256()
     if part.exists():  # resume: hash what we already have
@@ -105,6 +117,7 @@ def download(key):
 
 def delete(key):
     path(key).unlink(missing_ok=True)
+    for name, _ in BY_KEY[key].get("extra", []): (path(key).parent / name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":  # self-check: catalog is well-formed

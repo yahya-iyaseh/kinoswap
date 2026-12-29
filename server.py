@@ -360,7 +360,7 @@ class H(BaseHTTPRequestHandler):
                                   "missing": mm.missing_required(), "models": swap.models(), "ram": round(mm.ram_gb()),
                                   "fit": {"1.3B": mm.fit("vace13"), "14B": mm.fit("vace14")},
                                   "disk_free": round(mm.disk_free_gb()), "fast": {k: bool(swap.fast_mode(k)) for k in swap.FAST},
-                                  "sam_large": mm.installed("sam2l"), "remover": swap.remover_installed(), "platform": sys.platform, "ai": ai.state(),
+                                  "sam_large": mm.installed("sam2l"), "matte": swap.matte_installed(), "remover": swap.remover_installed(), "platform": sys.platform, "ai": ai.state(),
                                   "negative": json.load(open(swap.HERE / "object_swap_api.json"))["13"]["inputs"]["text"]})
             if u.path == "/api/job":
                 j = {k: v for k, v in job.items() if k not in ("cancel",)}
@@ -440,8 +440,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/cutout":
                 if job.get("state") == "running": raise RuntimeError("Wait for the current swap to finish to edit the reference.")
                 out = TMP / f"cutout_{uuid.uuid4().hex[:8]}.png"
-                swap.cutout(a["image"], a["points"], out, a.get("sam", "base"))
-                return self.json({"path": str(out), "url": url(out)})
+                swap.cutout(a["image"], a.get("points") or [], out, a.get("sam", "base"), box=a.get("box"))
+                return self.json({"path": str(out), "url": url(out), "mask_url": url(out.with_suffix(".mask.png"))})
             if u.path == "/api/estimate":
                 p = swap.probe(a["video"]); w, h = swap.work_size(p["w"], p["h"], a["res"])
                 fm = a["fast"] and swap.fast_mode(a["model"]); fast = bool(fm)
