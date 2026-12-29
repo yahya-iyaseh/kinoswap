@@ -219,7 +219,8 @@ SETTINGS_HELP = """Settings you can change:
 - fast (true/false): fast mode uses a distilled speed-up; false = best quality, about 3x slower.
 - res ("480p" or "720p").
 - shape ("outline" or "box"): "box" lets the new object have a different shape or size than the old one (taller, wider,
-  another form); "outline" keeps the old object's silhouette and touches less of the scene.
+  another form; the default); "outline" makes it fill the old object's exact silhouette (only for a similar object, e.g.
+  one mug for another: the large model copies details such as handles into the new object).
 - seed_change (true/false): try a different random seed."""
 
 def suggest(frame, points, prompt, duration):

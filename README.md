@@ -68,9 +68,10 @@ put something back to cast it. For the cleanest results install **Clean remove**
 made only for erasing and is faster, but its licence allows **non-commercial use only**. Without it, Remove uses the
 swap model, which may put a new object in the gap (try **Another take**, or describe what's behind it).
 
-**New object a different shape?** Set **Shape → Free shape**. By default the new object fills the old one's outline,
-which keeps the rest of the scene untouched; Free shape regenerates a box around it (shown dashed on the video), so a
-tall vase can replace a short mug. Remove always works this way.
+**Shape.** By default (**Free shape**) the app regenerates a box around the object (shown dashed on the video), so a
+tall vase can replace a short mug. **Same outline** makes the new object fill the old one's exact silhouette and touches
+less of the scene: use it only for a similar object, such as one mug for another (the large model otherwise copies
+details like handles into the new object).
 
 The result keeps the **original resolution** (up to 1920 px on the long side), **frame rate and sound**. Only the selected
 area is regenerated (the model works at 16 fps; the new object is motion-interpolated up to your video's rate); every

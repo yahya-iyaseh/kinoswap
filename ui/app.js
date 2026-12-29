@@ -33,7 +33,7 @@ const gb = b => (b / 1e9).toFixed(b < 1e9 ? 2 : 1) + " GB";
 
 // ---------- state ----------
 const S = {
-  state: null, video: null, frame: null, points: [], mask: null, maskReq: 0, start: 0, frames: 33, res: "480p", fast: true,
+  state: null, video: null, frame: null, points: [], mask: null, maskReq: 0, start: 0, frames: 33, res: "480p", fast: true, shape: "box",
   ref: null, refPoints: [], cut: null, running: false, result: null, mode: "add", ai: null, lastArgs: null, autoRetried: false,
 };
 const segLen = () => S.frames / FPS;
@@ -429,7 +429,7 @@ function args() {
     start: S.start, frames: S.frames, res: S.res, model: $("#model").value, fast: S.fast, seed: +$("#seed").value || 0,
     grow: +$("#grow").value, feather: +$("#feather").value, strength: +$("#strength").value, steps: steps || null,
     sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(),
-    shape: S.task === "remove" ? "outline" : S.shape || "outline",  // removal chooses its own mask
+    shape: S.task === "remove" ? "outline" : S.shape,  // removal chooses its own mask
   };
 }
 async function go(a = args()) {
