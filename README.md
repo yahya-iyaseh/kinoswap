@@ -64,8 +64,9 @@ On first start you'll be asked to accept responsibility for how you use the tool
 ![Tap to select: the mug lifts out with a glow; Free shape shows the area that will be regenerated](docs/create.jpg)
 
 **Remove instead of replace:** switch **Replace → Remove** above the reference image. No reference is needed; the selected
-object is taken out and the background filled in. **Tap the object's shadow too**: a shadow left behind makes the model
-put something back to cast it. For the cleanest results install **Clean remove** (MiniMax-Remover) in **Models**; it is
+object is taken out and the background filled in. **Tap the object's shadow too**, once on each dark part of a long
+shadow (check with **Preview tracking**): a shadow left behind makes the model put something back to cast it, or stays
+in the result. The filled-in area can look a little softer than the rest of the frame. For the cleanest results install **Clean remove** (MiniMax-Remover) in **Models**; it is
 made only for erasing and is faster, but its licence allows **non-commercial use only**. Without it, Remove uses the
 swap model, which may put a new object in the gap (try **Another take**, or describe what's behind it).
 
