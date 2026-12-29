@@ -494,7 +494,7 @@ async function poll() {
   }
   S.running = false; $("#progress").classList.add("hidden"); refreshState();
   if (j.state !== "done") $("#goBar").classList.remove("hidden");
-  if (j.state === "done") { showResult(j); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked) aiCheck(true); }
+  if (j.state === "done") { S.video ? showResult(j) : openResult({ path: j.result, url: j.result_url, mask_url: j.mask_url, before: j.before, before_url: j.before_url, full: j.full }); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked) aiCheck(true); }
   else if (j.state === "error") toast(j.error, true, 8000);
   else if (j.note) toast(j.note);
   updateGo();
@@ -792,4 +792,8 @@ async function aiCheck(auto) {
 
 // ---------- start ----------
 refreshState().then(() => { if (S.state && S.state.missing.length) $("#setupSize").textContent = "about 10 GB"; });
+call("/api/job").then(j => {  // a swap still running from before the window was closed or reloaded: show its progress
+  if (j.state !== "running") return;
+  S.running = true; $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); poll();
+}).catch(() => { });
 try { if (Notification.permission === "default") setTimeout(() => Notification.requestPermission().catch(() => { }), 4000); } catch { }
