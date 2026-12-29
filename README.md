@@ -5,7 +5,7 @@
 Video Swap is a small open-source app for replacing objects in existing video with generative AI.
 You tap the thing you want to replace, the AI selects it (like "lift subject" on a phone) and tracks it
 through the clip, and [Wan 2.1 VACE](https://github.com/ali-vilab/VACE) paints your reference object into
-its place, following the original motion. Nothing is uploaded anywhere.
+its place, following the original motion. Everything runs locally; nothing is uploaded unless you connect an online AI assistant.
 
 It is a focused interface on top of [ComfyUI](https://github.com/Comfy-Org/ComfyUI), which runs as a hidden engine,
 with a built-in model manager that downloads pinned, checksum-verified models.

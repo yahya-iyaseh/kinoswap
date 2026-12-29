@@ -15,6 +15,8 @@ TMP = swap.DATA / "tmp"      # frames, masks, cutouts, thumbnails
 OUT = swap.ROOT / "output" / "swap"
 SPEED = swap.DATA / "speed.json"
 for d in (UP, TMP): d.mkdir(parents=True, exist_ok=True)
+for f in TMP.iterdir():  # throwaway previews from earlier sessions (before clips, cutouts and thumbnails are kept: results use them)
+    if f.name.split("_")[0] in ("frame", "mask", "track", "strip") and time.time() - f.stat().st_mtime > 86400: f.unlink(missing_ok=True)
 VERSION = "1.1"
 
 job = {"state": "idle"}        # the one swap that can run at a time
