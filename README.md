@@ -46,7 +46,7 @@ On first start you'll be asked to accept responsibility for how you use the tool
 
 ## How to use
 
-1. **Drop a video** on the window. Drag along the filmstrip (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
+1. **Drop a video** on the window (MP4, MOV, MKV, WebM…; iPhone HDR and 4K are converted to a standard copy first). Drag along the filmstrip (or use ← →) to choose which part to edit: 1, 2, 3, 5 or 10 seconds.
    10 s clips are made in overlapping 5 s windows that share your reference, so they take about three times as long.
 2. **Tap the object** you want to replace. It lifts out with a glow, like "lift subject" on a phone. Tap again to add
    to the selection; hold **⌥** (or switch to **Exclude**, key **E**; **S** goes back to Select) and tap to remove a part. **⌘Z** undoes a tap.
@@ -82,10 +82,12 @@ Measured on an M5 with 24 GB, 2-second clip at 480p, small model:
 |---|---|---|
 | Fast (rCM, default) | 4 | about 4 minutes |
 | Best quality | 20 | about 30 minutes |
+| Fast, 10-second clip | 4 | about 1 hour (12 GB swapped to disk; much less with free memory) |
 
 Times above were measured with a virtual machine using 8 GB at the same time; with free memory they are shorter.
 In side-by-side tests Fast was as sharp as Best quality on simple objects; use Best quality for complex
 shapes or fast motion. A 10-second clip takes about three times as long as a 5-second one.
+The time shown before you press Swap learns from your Mac's own past runs.
 
 The Large (14B) model gives better results on complex objects but needs ~20 GB of free memory (close virtual machines
 and big apps first) and is several times slower. The **System** tab shows memory use and can free memory.
