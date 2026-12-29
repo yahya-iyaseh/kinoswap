@@ -17,7 +17,7 @@ body:
   - type: input
     attributes:
       label: Model and settings
-      placeholder: "Wan 2.1 VACE 1.3B, Draft, 49 frames"
+      placeholder: "Wan 2.1 VACE 1.3B, Fast, 33 frames"
   - type: textarea
     attributes:
       label: Log
