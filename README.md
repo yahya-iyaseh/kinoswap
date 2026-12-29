@@ -59,7 +59,11 @@ On first start you'll be asked to accept responsibility for how you use the tool
 
 **Remove instead of replace:** switch **Replace → Remove** above the reference image. No reference is needed; the selected
 object is taken out and the background filled in. Optionally say what's behind it ("an empty wooden table"). Select a
-little extra around the object so its shadow goes too (or raise **Grow selection** under Advanced).
+little extra around the object so its shadow goes too (or raise **Selection margin** under Advanced).
+
+**New object a different shape?** Set **Shape → Free shape**. By default the new object fills the old one's outline,
+which keeps the rest of the scene untouched; Free shape regenerates a box around it (shown dashed on the video), so a
+tall vase can replace a short mug. Remove always works this way.
 
 The result keeps the **original resolution** (up to 1920 px on the long side), **frame rate and sound**. Only the selected
 area is regenerated (the model works at 16 fps; the new object is motion-interpolated up to your video's rate); every

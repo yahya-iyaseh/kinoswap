@@ -155,8 +155,13 @@ function prepMask(img) {
   m.drawImage(img, 0, 0, w, h);
   // mask image is white-on-black: turn black transparent
   const d = m.getImageData(0, 0, w, h), p = d.data;
-  for (let i = 0; i < p.length; i += 4) { p[i + 3] = p[i]; p[i] = p[i + 1] = p[i + 2] = 255; }
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let i = 0; i < p.length; i += 4) {
+    if (p[i] > 127) { const x = (i >> 2) % w, y = (i >> 2) / w | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    p[i + 3] = p[i]; p[i] = p[i + 1] = p[i + 2] = 255;
+  }
   m.putImageData(d, 0, 0);
+  S.maskBox = x1 >= 0 ? [x0, y0, x1, y1] : null;
   // outline ring = dilated mask minus mask
   const g = ring.getContext("2d"), k = Math.max(2, Math.round(w / 420));
   g.clearRect(0, 0, w, h);
@@ -179,6 +184,11 @@ function draw() {
       gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(.5, "rgba(255,255,255,.55)"); gr.addColorStop(1, "rgba(255,255,255,0)");
       c.fillStyle = gr; c.fillRect(0, 0, w, h); c.globalCompositeOperation = "destination-in"; c.drawImage(maskCanvas, 0, 0);
       ctx.drawImage(t, 0, 0);
+    }
+    if (S.maskBox && (S.shape === "box" || S.task === "remove")) {  // free shape / remove: the whole box is regenerated
+      const [x0, y0, x1, y1] = S.maskBox, dpr = devicePixelRatio || 1;
+      ctx.save(); ctx.setLineDash([6 * dpr, 5 * dpr]); ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "rgba(255,255,255,.85)";
+      ctx.strokeRect(x0 - 6 * dpr, y0 - 6 * dpr, x1 - x0 + 12 * dpr, y1 - y0 + 12 * dpr); ctx.restore();
     }
   }
   const dpr = devicePixelRatio || 1;
@@ -366,6 +376,7 @@ function segPick(id, attr, fn) { $$(`#${id} button`).forEach(b => b.onclick = ()
 function pickLen(f) { S.frames = +f; pressed("lenSeg", $(`#lenSeg button[data-f="${S.frames}"]`)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); drawTrack(); } }
 segPick("lenSeg", "f", pickLen);
 segPick("speedSeg", "fast", v => S.fast = v === "1");
+segPick("shapeSeg", "shape", v => { S.shape = v; draw(); });
 segPick("resSeg", "res", v => { S.res = v; if (S.video) { S.mask = null; grabFrame(); } });
 $("#model").onchange = () => estimate();
 function slider(id, out, fmt) {
@@ -416,7 +427,7 @@ function args() {
     video: S.video.path, image: S.task === "remove" ? null : S.cut ? S.cut.path : S.ref.path, prompt: $("#prompt").value.trim(), points: S.points,
     start: S.start, frames: S.frames, res: S.res, model: $("#model").value, fast: S.fast, seed: +$("#seed").value || 0,
     grow: +$("#grow").value, feather: +$("#feather").value, strength: +$("#strength").value, steps: steps || null,
-    sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(),
+    sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(), shape: S.shape || "outline",
   };
 }
 async function go(a = args()) {
@@ -434,7 +445,7 @@ $("#goBtn").onclick = () => { S.autoRetried = false; go(); };
 const PROMPT_TIP = $("#prompt").placeholder;
 segPick("taskSeg", "task", t => {
   S.task = t; const rm = t === "remove";
-  $("#removeNote").classList.toggle("hidden", !rm);
+  $("#removeNote").classList.toggle("hidden", !rm); $("#shapeRow").classList.toggle("hidden", rm);  // removal always uses a box
   $("#imgDrop").classList.toggle("hidden", rm || !!S.ref); $("#ref").classList.toggle("hidden", rm || !S.ref);
   $("#objH").textContent = rm ? "Remove object" : "New object";
   $("#promptH").textContent = rm ? "What's behind it" : "Describe it";
@@ -442,7 +453,7 @@ segPick("taskSeg", "task", t => {
   $("#prompt").placeholder = rm ? "An empty wooden table, soft daylight" : PROMPT_TIP;
   $("#goBtn").textContent = rm ? "Remove" : "Swap"; if (!S.points.length) $("#stageHint").textContent = `Tap the object you want to ${t}`;
   $("#promptAi").classList.toggle("hidden", rm || !S.ai?.enabled);
-  updateGo();
+  updateGo(); draw();
 });
 $("#cancelBtn").onclick = () => call("/api/cancel", {}).catch(() => { });
 function setRoute(p, frac) {
@@ -722,6 +733,7 @@ function applySettings(s = {}) {
   if (s.frames) $(`#lenSeg button[data-f="${[17, 33, 49, 81, 161].reduce((a, b) => Math.abs(b - s.frames) < Math.abs(a - s.frames) ? b : a)}"]`)?.click();
   if (s.fast != null) $(`#speedSeg button[data-fast="${s.fast ? 1 : 0}"]`).click();
   if (s.res) $(`#resSeg button[data-res="${s.res}"]`)?.click();
+  if (s.shape && S.task !== "remove") $(`#shapeSeg button[data-shape="${s.shape}"]`)?.click();
   if (s.seed_change) $("#dice").click();
   if (s.prompt) { $("#prompt").value = s.prompt; updateGo(); }
   estimate();

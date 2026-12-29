@@ -218,6 +218,8 @@ SETTINGS_HELP = """Settings you can change:
 - frames (17, 33, 49, 81 or 161 at 16 fps): clip length. 161 (10 s) takes about 3x as long as 81.
 - fast (true/false): fast mode uses a distilled speed-up; false = best quality, about 3x slower.
 - res ("480p" or "720p").
+- shape ("outline" or "box"): "box" lets the new object have a different shape or size than the old one (taller, wider,
+  another form); "outline" keeps the old object's silhouette and touches less of the scene.
 - seed_change (true/false): try a different random seed."""
 
 def suggest(frame, points, prompt, duration):
@@ -226,7 +228,7 @@ def suggest(frame, points, prompt, duration):
              f"New object: {prompt or 'not described yet'}. The video is {duration:.1f} s long.",
              SETTINGS_HELP, "Pick settings for the best realistic result and explain why in one short sentence."]
     r = ask_json(STYLE, parts, {"grow": "integer", "feather": "integer", "strength": "number", "steps": "integer",
-                                "frames": "integer", "fast": "boolean", "res": "string", "why": "string"}, effort="medium")
+                                "frames": "integer", "fast": "boolean", "res": "string", "shape": "string", "why": "string"}, effort="medium")
     why = r.pop("why", "")
     return dict(settings=_clamp(r), why=why)
 
@@ -236,6 +238,7 @@ def _clamp(s):
     for k, v in s.items():
         if k in rng and isinstance(v, (int, float)): out[k] = max(rng[k][0], min(rng[k][1], v))
         elif k == "res" and v in ("480p", "720p"): out[k] = v
+        elif k == "shape" and v in ("outline", "box"): out[k] = v
         elif k in ("fast", "seed_change", "prompt") and v not in (None, ""): out[k] = v
     if out.get("steps") and out["steps"] < 4: out["steps"] = 0
     return out
@@ -298,7 +301,7 @@ def _fixes(items):
     for it in items:
         k, v = str(it.get("setting", "")).strip().lower(), str(it.get("value", "")).strip()
         if k in ("fast", "seed_change"): out[k] = v.lower() in ("true", "yes", "1", "on")
-        elif k in ("prompt", "res"): out[k] = v
+        elif k in ("prompt", "res", "shape"): out[k] = v.lower() if k != "prompt" else v
         else:
             try: out[k] = float(v) if k == "strength" else int(float(v))
             except ValueError: pass

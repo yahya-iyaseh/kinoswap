@@ -34,6 +34,7 @@ if [ ! -e "$ENGINE" ] || [ -f "$ENGINE/.videoswap-managed" ]; then
   pin $COMFY "$ENGINE"
   touch "$ENGINE/.videoswap-managed"
   for n in "${NODES[@]}"; do set -- $n; pin "$1" "$2" "$ENGINE/custom_nodes/${1#*/}"; done
+  ln -sfn "$PWD/engine_nodes" "$ENGINE/custom_nodes/videoswap_nodes"  # the app's own small nodes
   [ -x "$ENGINE/.venv/bin/python" ] || uv venv -q --python 3.12 "$ENGINE/.venv"
   echo "Installing engine packages (PyTorch etc., a few minutes the first time)…"
   uv pip install -q --python "$ENGINE/.venv/bin/python" $TORCH
@@ -43,6 +44,7 @@ if [ ! -e "$ENGINE" ] || [ -f "$ENGINE/.videoswap-managed" ]; then
 else
   echo "Using your existing ComfyUI at $ENGINE (not modified). It needs these custom nodes:"
   for n in "${NODES[@]}"; do echo "  https://github.com/${n%% *}"; done
+  echo "  and this app's own nodes: ln -s \"$PWD/engine_nodes\" \"$ENGINE/custom_nodes/videoswap_nodes\""
 fi
 
 echo "Installing the app…"

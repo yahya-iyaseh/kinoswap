@@ -88,8 +88,9 @@ def _put(src, name):
 
 
 def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, strength=1.0, res="480p", model=None,
-          negative_prompt=None, fast=True, steps=None, cfg=None, sam="base", feather=6, cache=False):
-    """Swap workflow. points: (x, y[, include]) in 0..1 of the frame. fast: distill LoRA if installed, else quality settings."""
+          negative_prompt=None, fast=True, steps=None, cfg=None, sam="base", feather=6, cache=False, shape="outline"):
+    """Swap workflow. points: (x, y[, include]) in 0..1 of the frame. fast: distill LoRA if installed, else quality settings.
+    shape: "outline" follows the old object's outline; "box" frees the new object's shape (always used to remove)."""
     p = probe(video)
     frames = min(int(frames), int((p["duration"] - start) * FPS + 1e-6) or int(frames))  # a clip a little short of the length asked
     frames = max(5, (frames - 1) // 4 * 4 + 1)  # Wan needs 4n+1 frames
@@ -111,6 +112,12 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     wf["3"]["inputs"].update(coordinates=json.dumps(pos), neg_coordinates=json.dumps(neg), width=w, height=h)
     if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]  # only when present: SAM2 node crashes on an empty list
     wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))
+    if shape == "box" or not image:  # an outline-shaped hole makes the model paint an object of that shape back in
+        wf["29"] = {"class_type": "VideoSwapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2}}
+        wf["6"]["inputs"]["mask"] = ["29", 0]; wf["23"]["inputs"]["mask"] = ["29", 0]
+    if not image:  # remove: give the model a rough background to refine rather than an empty gap to fill with something
+        wf["30"] = {"class_type": "VideoSwapPrefill", "inputs": {"images": ["1", 0], "mask": ["6", 0]}}
+        wf["15"]["inputs"]["control_video"] = ["30", 0]
     wf["6"]["inputs"]["expand"] = int(grow)
     wf["23"]["inputs"].update(expand=int(grow) + 4, blur_radius=float(feather))
     wf["7"]["inputs"].update(width=w, height=h)
@@ -353,7 +360,11 @@ def run(wf, poll=5):
     """Queue the workflow; yields elapsed seconds while running, then returns output paths {gen, mask, mask_check, images}."""
     req = urllib.request.Request(API + "/prompt", json.dumps({"prompt": wf}).encode(), {"Content-Type": "application/json"})
     try: pid = json.load(urllib.request.urlopen(req))["prompt_id"]
-    except urllib.error.HTTPError as e: raise RuntimeError(e.read().decode())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode()
+        if "VideoSwapMaskToBoxes" in body and "does not exist" in body:
+            raise RuntimeError("The engine is missing Video Swap's own nodes. Run ./install.sh again, then restart the engine.")
+        raise RuntimeError(body)
     t0 = time.time()
     while True:
         h = json.load(urllib.request.urlopen(f"{API}/history/{pid}")).get(pid)

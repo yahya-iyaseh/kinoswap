@@ -185,7 +185,8 @@ def run_job(a):
         w, h = swap.work_size(p["w"], p["h"], a["res"])
         wf = swap.build(a["video"], a["image"], a["prompt"], a["points"], frames=a["frames"], seed=a["seed"], start=a["start"],
                         grow=a["grow"], strength=a["strength"], res=a["res"], model=a["model"], negative_prompt=a.get("negative") or None,
-                        fast=a["fast"], steps=a.get("steps") or None, sam=a["sam"], feather=a["feather"], cache=a.get("cache", False))
+                        fast=a["fast"], steps=a.get("steps") or None, sam=a["sam"], feather=a["feather"], cache=a.get("cache", False),
+                        shape="box" if a.get("shape") == "box" else "outline")
         fast = "50" in wf
         steps = wf["16"]["inputs"]["steps"]
         job.update(estimate=estimate(a["model"], w, h, a["frames"], fast, steps), steps_total=steps)
