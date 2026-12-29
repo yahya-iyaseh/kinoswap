@@ -7,6 +7,8 @@ You tap the thing you want to replace, the AI selects it (like "lift subject" on
 through the clip, and [Wan 2.1 VACE](https://github.com/ali-vilab/VACE) paints your reference object into
 its place, following the original motion. Everything runs locally; nothing is uploaded unless you connect an online AI assistant.
 
+![Before and after: a mug on a table replaced by a succulent in a terracotta pot](docs/compare.jpg)
+
 It is a focused interface on top of [ComfyUI](https://github.com/Comfy-Org/ComfyUI), which runs as a hidden engine,
 with a built-in model manager that downloads pinned, checksum-verified models.
 
@@ -57,6 +59,8 @@ On first start you'll be asked to accept responsibility for how you use the tool
 6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
    (new seed), **Swap more** to replace a second thing in the result, or **Full video** to save the whole original video
    with your edit put back in place (original sound throughout).
+
+![Tap to select: the mug lifts out with a glow; Free shape shows the area that will be regenerated](docs/create.jpg)
 
 **Remove instead of replace:** switch **Replace → Remove** above the reference image. No reference is needed; the selected
 object is taken out and the background filled in. **Tap the object's shadow too**: a shadow left behind makes the model

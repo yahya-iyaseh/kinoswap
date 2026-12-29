@@ -446,7 +446,9 @@ $("#goBtn").onclick = () => { S.autoRetried = false; go(); };
 // Replace / Remove
 $("#removerLink").onclick = e => { e.preventDefault(); show("models"); };
 const PROMPT_TIP = $("#prompt").placeholder;
+const promptFor = { replace: "", remove: "" };  // each task keeps its own text: a new object vs what's behind it
 segPick("taskSeg", "task", t => {
+  promptFor[S.task || "replace"] = $("#prompt").value; $("#prompt").value = promptFor[t];
   S.task = t; const rm = t === "remove";
   removerUI();
   $("#imgDrop").classList.toggle("hidden", rm || !!S.ref); $("#ref").classList.toggle("hidden", rm || !S.ref);
@@ -463,6 +465,7 @@ function removerUI() {  // also rerun on state refresh: installing Clean remove 
   $("#removeNote").classList.toggle("hidden", !rm); $("#removerTip").hidden = !!S.state?.remover;
   $("#shapeRow").classList.toggle("hidden", rm);  // removal picks its own mask shape
   for (const id of ["speedSeg", "model"]) $("#" + id).closest(".row").classList.toggle("hidden", rem);  // the remover has fixed settings
+  $("#prompt").closest(".sec").classList.toggle("hidden", rem);  // and reads no text
   if (rem !== !!S.est?.remover) estimate();
   draw();
 }
