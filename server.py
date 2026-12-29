@@ -81,7 +81,7 @@ def speed_table():
 
 
 # Measured on an M5 / 24 GB at 832x480: seconds per step for 9 latent frames (33 video frames).
-BASE = {"1.3B|fast": 35.0, "1.3B|quality": 70.0, "14B|fast": 160.0, "14B|quality": 320.0, "remover": 10.0}
+BASE = {"1.3B|fast": 13.0, "1.3B|quality": 26.0, "14B|fast": 58.0, "14B|quality": 116.0, "remover": 10.0}
 
 
 def speed_key(model, fast, remover=False):

@@ -368,7 +368,10 @@ def start_comfy(wait=120):
     if comfy_up(): return None
     LOG.parent.mkdir(parents=True, exist_ok=True)
     log = open(LOG, "w")
-    proc = subprocess.Popen([str(ROOT / ".venv/bin/python"), "main.py", "--listen", "127.0.0.1", "--port", str(PORT)], cwd=ROOT,
+    proc = subprocess.Popen([str(ROOT / ".venv/bin/python"), "main.py", "--listen", "127.0.0.1", "--port", str(PORT)]
+                            # ComfyUI's Mac default (sub-quadratic attention) was ~6x slower and needed ~6.5 GB more per call than
+                            # PyTorch's own attention with torch 2.16 on Apple Silicon, same output (dev measurement, 832x480 clips)
+                            + (["--use-pytorch-cross-attention"] if sys.platform == "darwin" else []), cwd=ROOT,
                             stdout=log, stderr=log, env={**os.environ, "PYTORCH_ENABLE_MPS_FALLBACK": "1"}, start_new_session=True)
     for _ in range(wait):
         if comfy_up() or proc.poll() is not None: break
