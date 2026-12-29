@@ -193,7 +193,14 @@ def full_video(result):
 def trash(path):
     """Move to the system Trash (recoverable)."""
     if sys.platform == "darwin":
-        subprocess.run(["osascript", "-e", f'tell application "Finder" to delete POSIX file "{path}"'], capture_output=True, check=True)
+        try: ok = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete POSIX file "{path}"'],
+                                 capture_output=True, timeout=20).returncode == 0
+        except subprocess.TimeoutExpired: ok = False  # a permission prompt nobody answered
+        if not ok:  # no permission to script Finder: move it into the Trash folder ourselves (no "Put Back", still recoverable)
+            src, bin_ = pathlib.Path(path), pathlib.Path.home() / ".Trash"
+            dst = bin_ / src.name
+            if dst.exists(): dst = bin_ / f"{src.stem} {time.strftime('%H.%M.%S')}{src.suffix}"
+            shutil.move(str(src), dst)
     else:
         subprocess.run(["gio", "trash", str(path)], check=True)
 
