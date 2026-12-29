@@ -152,7 +152,7 @@ def model_list():
     for m in mm.CATALOG:
         d = downloads.get(m["key"], {})
         rows.append({k: m[k] for k in ("key", "title", "info", "required", "license", "mem_gb")} |
-                    {"size": m["size"], "installed": mm.installed(m["key"]), "fits": mm.ram_gb() >= m["mem_gb"],
+                    {"size": m["size"], "rec_gb": m.get("rec_gb"), "installed": mm.installed(m["key"]), "fit": mm.fit(m["key"]),
                      "commercial": "non-commercial" not in m["license"].lower(), "download": d})
     return rows
 
@@ -358,6 +358,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/state":
                 return self.json({"version": VERSION, "engine": swap.comfy_up(), "accepted": (swap.DATA / "accepted").exists(),
                                   "missing": mm.missing_required(), "models": swap.models(), "ram": round(mm.ram_gb()),
+                                  "fit": {"1.3B": mm.fit("vace13"), "14B": mm.fit("vace14")},
                                   "disk_free": round(mm.disk_free_gb()), "fast": {k: bool(swap.fast_mode(k)) for k in swap.FAST},
                                   "sam_large": mm.installed("sam2l"), "remover": swap.remover_installed(), "platform": sys.platform, "ai": ai.state(),
                                   "negative": json.load(open(swap.HERE / "object_swap_api.json"))["13"]["inputs"]["text"]})

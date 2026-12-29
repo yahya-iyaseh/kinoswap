@@ -7,11 +7,11 @@ CATALOG = [
     M(key="vace13", title="Swap model · small (Wan2.1 VACE 1.3B)", info="Fast, 480p. The everyday model.", required=True,
       repo="Comfy-Org/Wan-2.1", rev="ddc3310a3aea914622253a6ef0f14b114ef62f3d",
       file="split_files/diffusion_models/wan2.1_vace_1.3B_fp16.safetensors", folder="diffusion_models", size=4309519800,
-      sha256="640ccc0577e6a5d4bb15cd91b11b699ef914fc55f126c5a1c544e152130784f2", license="Apache-2.0", mem_gb=16),
-    M(key="vace14", title="Swap model · large (Wan2.1 VACE 14B, 4-bit)", info="Much better on complex objects; very slow.", required=False,
+      sha256="640ccc0577e6a5d4bb15cd91b11b699ef914fc55f126c5a1c544e152130784f2", license="Apache-2.0", mem_gb=16, rec_gb=24),
+    M(key="vace14", title="Swap model · large (Wan2.1 VACE 14B, 4-bit)", info="Much better on complex objects. Best with 32 GB of memory or more; slower than the small model.", required=False,
       repo="QuantStack/Wan2.1_14B_VACE-GGUF", rev="18432c8dcafd3170bc92ba933510b3bad440f3fe",
       file="Wan2.1_14B_VACE-Q4_K_M.gguf", folder="unet", size=11639453600,
-      sha256="d03b2280e996172e55d91e8c41cc8a0c28fd89afc6ddbdb0572caa97fd8cc5a6", license="Apache-2.0", mem_gb=24),
+      sha256="d03b2280e996172e55d91e8c41cc8a0c28fd89afc6ddbdb0572caa97fd8cc5a6", license="Apache-2.0", mem_gb=24, rec_gb=32),
     M(key="fast14", title="Fast mode for 14B (Lightx2v)", info="Step + CFG distill: the 14B model in ~4–6 steps.", required=False,
       repo="Kijai/WanVideo_comfy", rev="8260d429d19fd7a72304cad059160b95d843913f",
       file="Lightx2v/lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank32_bf16.safetensors", folder="loras", size=319117968,
@@ -27,7 +27,7 @@ CATALOG = [
     M(key="remover", title="Clean remove (MiniMax-Remover)", info="Made for removing objects: a clean background instead of something new in the gap.", required=False,
       repo="Kijai/WanVideo_comfy", rev="8260d429d19fd7a72304cad059160b95d843913f",
       file="Wan2_1-MiniMaxRemover_1_3B_fp16.safetensors", folder="diffusion_models", size=2254156824,
-      sha256="45e55f9a4f85ce26531cdb669fabc76a15d6d9e0d62a918de146bc401d786c5d", license="CC-BY-NC-4.0 · non-commercial use only", mem_gb=16),
+      sha256="45e55f9a4f85ce26531cdb669fabc76a15d6d9e0d62a918de146bc401d786c5d", license="CC-BY-NC-4.0 · non-commercial use only", mem_gb=16, rec_gb=24),
     M(key="t5", title="Text encoder (UMT5-XXL, 5-bit)", info="Reads your description.", required=True,
       repo="city96/umt5-xxl-encoder-gguf", rev="b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7",
       file="umt5-xxl-encoder-Q5_K_M.gguf", folder="text_encoders", size=4145878880,
@@ -69,6 +69,12 @@ def ram_gb():
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
 
 
+def fit(key, ram=None):
+    """How a model suits this Mac: "ok", "slow" (fits, but tight: expect swapping) or "no" (below the minimum)."""
+    m, ram = BY_KEY[key], round(ram_gb() if ram is None else ram)
+    return "no" if ram < m["mem_gb"] else "slow" if ram < m.get("rec_gb", 0) else "ok"
+
+
 def download(key):
     """Generator: yields (done_bytes, total_bytes). Resumes a .part file, checks sha256, then moves it into place."""
     m = BY_KEY[key]
@@ -105,3 +111,9 @@ if __name__ == "__main__":  # self-check: catalog is well-formed
     for m in CATALOG:
         assert len(m["rev"]) == 40 and len(m["sha256"]) == 64 and m["license"], m["key"]
     print(f"{len(CATALOG)} models OK · {ram_gb():.0f} GB RAM · {disk_free_gb():.0f} GB free")
+
+if __name__ == "__main__" and "--fit-test" in __import__("sys").argv:
+    assert [fit("vace14", r) for r in (16, 24, 32, 64)] == ["no", "slow", "ok", "ok"]
+    assert [fit("vace13", r) for r in (8, 16, 24)] == ["no", "slow", "ok"]
+    assert fit("vae", 16) == "ok"
+    print("fit OK")

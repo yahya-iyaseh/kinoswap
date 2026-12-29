@@ -61,7 +61,7 @@ async function refreshState() {
   const busyStage = !!S.video || !!S.result;  // a result opened from the Library also fills the stage
   $("#setupCard").classList.toggle("hidden", !needModels || busyStage);
   $("#videoDrop").classList.toggle("hidden", needModels || busyStage);
-  fillModels(st.models);
+  fillModels(st.models, st.fit || {});
   $("#samLarge").disabled = !st.sam_large;
   $("#samLarge").closest(".switch").title = st.sam_large ? "" : "Install “Object selector · precise” in Models";
   $("#negative").value ||= st.negative;
@@ -70,10 +70,11 @@ async function refreshState() {
   updateGo();
 }
 function setEngine(kind, text) { $("#engineDot").className = "dot " + kind; $("#engineText").textContent = text; }
-function fillModels(list) {
+function fillModels(list, fit) {
   const sel = $("#model"), cur = sel.value;
-  const label = n => (n.includes("14B") ? "Large · 14B" : "Small · 1.3B") + (n.endsWith(".gguf") ? " (4-bit)" : "");
-  const want = list.join("|");
+  const note = { slow: " · slow on this Mac", no: " · too big for this Mac" };
+  const label = n => (n.includes("14B") ? "Large · 14B" : "Small · 1.3B") + (n.endsWith(".gguf") ? " (4-bit)" : "") + (note[fit[n.includes("14B") ? "14B" : "1.3B"]] || "");
+  const want = list.join("|") + JSON.stringify(fit);
   if (sel.dataset.list !== want) {
     sel.innerHTML = list.map(n => `<option value="${n}">${label(n)}</option>`).join("") || `<option value="">No swap model installed</option>`;
     sel.dataset.list = want;
@@ -608,6 +609,7 @@ const GROUPS = [["Essentials", m => m.required], ["Better quality", m => m.key =
 let modelPoll;
 async function loadModels() {
   const r = await call("/api/models");
+  ramGB = r.ram;
   $("#machine").textContent = `${r.ram} GB memory · ${r.disk_free} GB free`;
   $("#modelGroups").innerHTML = GROUPS.map(([name, f]) => {
     const ms = r.models.filter(f); if (!ms.length) return "";
@@ -623,10 +625,18 @@ async function loadModels() {
   clearTimeout(modelPoll);
   if (r.models.some(m => m.download && !m.download.error && !m.installed)) modelPoll = setTimeout(() => { if ($("#view-models").classList.contains("active")) loadModels(); }, 1000);
 }
+// Memory guide for this Mac: main models always show a verdict, parts of the pipeline only when they won't fit.
+let ramGB = 0;
+function fitChip(m) {
+  const best = m.rec_gb ? ` Best with ${m.rec_gb} GB or more.` : "";
+  if (m.fit === "no") return `<span class="chip warn" title="Needs at least ${m.mem_gb} GB of memory; this Mac has ${ramGB} GB.">Too big for this Mac</span>`;
+  if (m.fit === "slow") return `<span class="chip warn" title="Runs with ${m.mem_gb} GB, but memory will spill to disk.${best} This Mac has ${ramGB} GB. Close other apps first.">Slow on this Mac</span>`;
+  return m.rec_gb ? `<span class="chip good" title="This Mac has ${ramGB} GB.${best}">Runs well on this Mac</span>` : "";
+}
 function row(m) {
   const d = m.download || {}, active = d.total && !d.error && !m.installed;
   const lic = `<span class="chip ${m.commercial ? "" : "warn"}" title="Licence">${m.license.split(" · ")[0]}${m.commercial ? "" : " · non-commercial"}</span>`;
-  const fit = m.fits ? "" : `<span class="chip warn">Needs ${m.mem_gb} GB memory</span>`;
+  const fit = fitChip(m);
   const act = m.installed
     ? `<span class="state"><svg class="ic"><use href="#i-check"/></svg>Installed</span><button class="btn plain small danger" data-rm="${m.key}">Delete</button>`
     : active ? `<span class="state">${d.queued && !d.done ? "Waiting…" : `${gb(d.done)} of ${gb(d.total)}`}</span>`

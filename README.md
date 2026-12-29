@@ -19,7 +19,7 @@ with a built-in model manager that downloads pinned, checksum-verified models.
 
 | | Minimum | Recommended |
 |---|---|---|
-| Computer | Apple Silicon Mac (M1 or newer) | 24 GB+ memory |
+| Computer | Apple Silicon Mac (M1 or newer), 16 GB memory | 24 GB+ for the small model, 32 GB+ for the large one |
 | Disk | ~15 GB (small model) | ~30 GB (all models) |
 | Software | `git`, `ffmpeg` | — |
 
@@ -104,9 +104,13 @@ In side-by-side tests Fast was as sharp as Best quality on simple objects; use B
 shapes or fast motion. A 10-second clip is made in overlapping 5-second windows, so it takes about three times as long as a 5-second one.
 The time shown before you press Swap learns from your Mac's own past runs.
 
-The Large (14B) model gives better results on complex objects but needs ~20 GB of free memory (close virtual machines
-and big apps first) and is much slower: about 22 minutes for a 2-second clip on the test Mac, most of it spent swapping
-memory to disk. The **System** tab shows memory use and can free memory.
+Your Mac will differ from the test Mac: chips with more GPU cores (Pro, Max, Ultra) are faster, Macs with
+16 GB are slower, and the time shown before you press Swap adjusts to your Mac after the first run.
+
+The Large (14B) model gives better results on complex objects. It needs about 20 GB while it runs, so it is best on
+Macs with 32 GB or more. On the 24 GB test Mac, with an 8 GB virtual machine also running, a 2-second clip took about
+22 minutes because memory spilled to disk; it should be faster with enough free memory. The **System** tab shows memory
+use and can free memory.
 
 ## AI assistant (optional)
 
@@ -132,7 +136,14 @@ provider you chose and are subject to its terms. The video swap itself always ru
 ## Models
 
 The **Models** tab installs, verifies (sha256) and deletes models. Each one is pinned to an exact Hugging Face
-revision. Downloads resume if interrupted.
+revision. Downloads resume if interrupted. It also checks your Mac's memory and marks each swap model
+**Runs well**, **Slow on this Mac** (it fits but spills to disk) or **Too big for this Mac**. The model picker in
+Create shows the same note.
+
+| Swap model | Minimum memory | Runs well with |
+|---|---|---|
+| Small (1.3B) and Clean remove | 16 GB | 24 GB+ |
+| Large (14B, 4-bit) | 24 GB | 32 GB+ |
 
 | Model | Size | Licence | Needed |
 |---|---|---|---|
