@@ -250,7 +250,8 @@ def find(frame, text, image=None):
     parts = [("image", frame, "Frame from the video"),
              f"The user says: “{text}”. Find the object they want to replace in this frame. Give 1 to 3 points that lie clearly "
              "inside that object (not on its edges), in pixel coordinates of the image as you see it. If they want it removed rather than "
-             "replaced, set remove to true and write a short description of what should be visible there instead (the background). "
+             "replaced, set remove to true, write a short description of what should be visible there instead (the background), and "
+             "add 1 point on the object's shadow if it casts a clearly visible one (a shadow left behind makes the model put something back). "
              "Otherwise, if they describe the new object, write its description; else return an empty prompt. Note says in a few words what you selected, or why nothing was found."]
     if image: parts.append(("image", image, "Reference image of the new object"))
     r = ask_json(STYLE, parts, {"points": [{"x": "number", "y": "number"}], "prompt": "string", "remove": "boolean", "note": "string",
@@ -259,7 +260,7 @@ def find(frame, text, image=None):
     sw, sh = _img_size(frame)
     W, H = r.get("image_width") or sw, r.get("image_height") or sh
     if abs(W / H - sw / sh) > .05: W, H = sw, sh
-    pts = [[max(0, min(1, p["x"] / W)), max(0, min(1, p["y"] / H))] for p in r.get("points", [])][:3]
+    pts = [[max(0, min(1, p["x"] / W)), max(0, min(1, p["y"] / H))] for p in r.get("points", [])][:4]
     return dict(points=pts, prompt=r.get("prompt", "").strip(), note=r.get("note", ""), remove=bool(r.get("remove")))
 
 def _img_size(path, edge=1024):
