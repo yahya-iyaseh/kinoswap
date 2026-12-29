@@ -58,8 +58,10 @@ On first start you'll be asked to accept responsibility for how you use the tool
    (new seed), or **Swap more** to replace a second thing in the result.
 
 **Remove instead of replace:** switch **Replace → Remove** above the reference image. No reference is needed; the selected
-object is taken out and the background filled in. Optionally say what's behind it ("an empty wooden table"). Select a
-little extra around the object so its shadow goes too (or raise **Selection margin** under Advanced).
+object is taken out and the background filled in. **Tap the object's shadow too**: a shadow left behind makes the model
+put something back to cast it. For the cleanest results install **Clean remove** (MiniMax-Remover) in **Models**; it is
+made only for erasing and is faster, but its licence allows **non-commercial use only**. Without it, Remove uses the
+swap model, which may put a new object in the gap (try **Another take**, or describe what's behind it).
 
 **New object a different shape?** Set **Shape → Free shape**. By default the new object fills the old one's outline,
 which keeps the rest of the scene untouched; Free shape regenerates a box around it (shown dashed on the video), so a
@@ -133,6 +135,7 @@ revision. Downloads resume if interrupted.
 | [Wan2.1 VACE 14B, Q4 GGUF](https://huggingface.co/QuantStack/Wan2.1_14B_VACE-GGUF) | 11.6 GB | Apache-2.0 | optional |
 | [Lightx2v fast mode for 14B](https://huggingface.co/Kijai/WanVideo_comfy) | 0.32 GB | Apache-2.0 | optional |
 | [SAM 2.1 large](https://huggingface.co/Kijai/sam2-safetensors) | 0.9 GB | Apache-2.0 | optional |
+| [MiniMax-Remover](https://huggingface.co/zibojia/minimax-remover) ([Kijai's conversion](https://huggingface.co/Kijai/WanVideo_comfy)) | 2.25 GB | **CC-BY-NC-4.0, non-commercial only** | optional |
 
 Check each model's licence before commercial use.
 
@@ -179,7 +182,7 @@ It builds on:
 |---|---|
 | [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | GPL-3.0 |
 | [ComfyUI-VideoHelperSuite](https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite), [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) | GPL-3.0 |
-| [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF), [ComfyUI-segment-anything-2](https://github.com/kijai/ComfyUI-segment-anything-2) | Apache-2.0 |
+| [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF), [ComfyUI-segment-anything-2](https://github.com/kijai/ComfyUI-segment-anything-2), [ComfyUI-WanVideoWrapper](https://github.com/kijai/ComfyUI-WanVideoWrapper) | Apache-2.0 |
 | [c2pa-python](https://github.com/contentauth/c2pa-python) | MIT or Apache-2.0 |
 | [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python) | MIT |
 | [pywebview](https://github.com/r0x0r/pywebview) | BSD-3-Clause |

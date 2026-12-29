@@ -25,6 +25,7 @@ FAST = {  # few-step distill LoRAs, best first (rCM 4 steps beat Self-Forcing 6 
 QUALITY = dict(steps=20, cfg=5.0, sampler="uni_pc", scheduler="simple")
 WINDOW, OVERLAP = 81, 24  # clips longer than one window (5 s) are generated in overlapping windows that share the reference
 T5 = ["umt5-xxl-encoder-Q5_K_M.gguf", "umt5-xxl-encoder-Q8_0.gguf"]  # first one installed is used
+REMOVER = "Wan2_1-MiniMaxRemover_1_3B_fp16.safetensors"  # optional purpose-built remover (CC-BY-NC-4.0), run by WanVideoWrapper
 
 
 def models():
@@ -105,14 +106,15 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     if image: wf["2"]["inputs"]["image"] = _put(image, "swap_obj")
     else:  # remove: no reference; describe the background instead of an object
         del wf["2"]; wf["15"]["inputs"].pop("reference_image")
-        grow = int(grow) + 8  # a removed object leaves edges and shadow behind; take a little more
+        grow = int(grow) + 20  # a removed object leaves edges and a contact shadow; any left behind gets rebuilt into a blob
         prompt = (prompt or "the empty background") + ", nothing in the way, clean empty scene, seamless, natural lighting"
         wf["13"]["inputs"]["text"] = "object, person, item, thing, " + (negative_prompt or wf["13"]["inputs"]["text"])
         negative_prompt = None
     wf["3"]["inputs"].update(coordinates=json.dumps(pos), neg_coordinates=json.dumps(neg), width=w, height=h)
     if neg: wf["5"]["inputs"]["coordinates_negative"] = ["3", 1]  # only when present: SAM2 node crashes on an empty list
     wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))
-    if shape == "box" or not image:  # an outline-shaped hole makes the model paint an object of that shape back in
+    remover = not image and remover_installed()
+    if shape == "box" or (not image and not remover):  # an outline-shaped hole makes VACE paint an object of that shape back in
         wf["29"] = {"class_type": "VideoSwapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2}}
         wf["6"]["inputs"]["mask"] = ["29", 0]; wf["23"]["inputs"]["mask"] = ["29", 0]
     wf["6"]["inputs"]["expand"] = int(grow)
@@ -142,6 +144,36 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     wf["10"]["inputs"]["model"] = src
     wf["16"]["inputs"].update(seed=int(seed), steps=int(steps or mode["steps"]), cfg=float(cfg if cfg is not None else mode["cfg"]),
                               sampler_name=mode["sampler"], scheduler=mode["scheduler"])
+    return use_remover(wf, w, h, frames, seed) if remover else wf
+
+
+def remover_installed():
+    return (ROOT / "models/diffusion_models" / REMOVER).exists()
+
+
+def use_remover(wf, w, h, frames, seed):
+    """Swap VACE for MiniMax-Remover: trained only to erase, so the gap becomes background instead of a new object.
+    Inputs as in its paper: the clip with the hole filled mid-gray, and the mask as a black/white video. No prompt."""
+    for k in ("9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "50", "51", "52"): wf.pop(k, None)
+    n = lambda cls, **i: {"class_type": cls, "inputs": i}
+    tiles = dict(enable_vae_tiling=False, tile_x=272, tile_y=272, tile_stride_x=144, tile_stride_y=128)
+    wf.update({
+        "40": n("WanVideoVAELoader", model_name="wan_2.1_vae.safetensors", precision="bf16"),
+        "41": n("WanVideoModelLoader", model=REMOVER, base_precision="fp16", quantization="disabled", load_device="main_device",
+                attention_mode="sdpa"),
+        "42": n("WanVideoEncode", vae=["40", 0], image=["8", 0], **tiles),
+        "43": n("MaskToImage", mask=["6", 0]),
+        "44": n("WanVideoEncode", vae=["40", 0], image=["43", 0], **tiles),
+        "45": n("WanVideoMiniMaxRemoverEmbeds", width=w, height=h, num_frames=frames, latents=["42", 0], mask_latents=["44", 0]),
+        "46": n("WanVideoSampler", model=["41", 0], image_embeds=["45", 0], steps=12, cfg=1.0, shift=3.0, seed=int(seed),
+                force_offload=True, scheduler="unipc", riflex_freq_index=0, rope_function="comfy"),  # float32 RoPE: MPS has no float64
+        "47": n("WanVideoDecode", vae=["40", 0], samples=["46", 0], **tiles),
+    })
+    if frames > WINDOW:  # long clip: the wrapper's own sliding windows
+        wf["48"] = n("WanVideoContextOptions", context_schedule="static_standard", context_frames=WINDOW, context_stride=4,
+                     context_overlap=OVERLAP, freenoise=True, verbose=False, fuse_method="pyramid")
+        wf["46"]["inputs"]["context_options"] = ["48", 0]
+    wf["19"]["inputs"]["images"] = ["47", 0]
     return wf
 
 

@@ -11,6 +11,7 @@ NODES=(
   "Kosinkadink/ComfyUI-VideoHelperSuite 079c7abc852394afeec2f516696b13372e23fb35"
   "kijai/ComfyUI-segment-anything-2 0c35fff5f382803e2310103357b5e985f5437f32"
   "kijai/ComfyUI-KJNodes 01cec8f4519e35fdbd4f3e40c8e72bcf3fe692db"
+  "kijai/ComfyUI-WanVideoWrapper a7439db30bed0c5b5fa437d77ae8a7bb220dfd00"
 )
 TORCH="torch==2.16.0 torchvision==0.29.2 torchaudio==2.11.1"
 

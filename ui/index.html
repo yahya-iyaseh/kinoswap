@@ -137,8 +137,9 @@
             <div class="seg" id="taskSeg" role="group" aria-label="What to do">
               <button class="active" data-task="replace" aria-pressed="true">Replace</button>
               <button data-task="remove" aria-pressed="false" title="Take the object out and fill in what's behind it">Remove</button></div></div>
-          <p class="sub hidden" id="removeNote">The selected object is taken out and the background filled in. No reference image needed.
-            Select a little extra around it so its shadow goes too.</p>
+          <p class="sub hidden" id="removeNote">The selected object is taken out and the background filled in. <b>Tap its shadow too</b>:
+            a shadow left behind makes the model put something back.<span id="removerTip"> For cleaner results, install
+            <a href="#" id="removerLink">Clean remove</a> in Models.</span></p>
           <label class="drop small" id="imgDrop">
             <input type="file" accept="image/*" id="imgInput" hidden>
             <svg class="ic lg"><use href="#i-image"/></svg>

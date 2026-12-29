@@ -185,7 +185,7 @@ function draw() {
       c.fillStyle = gr; c.fillRect(0, 0, w, h); c.globalCompositeOperation = "destination-in"; c.drawImage(maskCanvas, 0, 0);
       ctx.drawImage(t, 0, 0);
     }
-    if (S.maskBox && (S.shape === "box" || S.task === "remove")) {  // free shape / remove: the whole box is regenerated
+    if (S.maskBox && (S.task === "remove" ? !S.state?.remover : S.shape === "box")) {  // free shape / remove: the whole box is regenerated
       const [x0, y0, x1, y1] = S.maskBox, dpr = devicePixelRatio || 1;
       ctx.save(); ctx.setLineDash([6 * dpr, 5 * dpr]); ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "rgba(255,255,255,.85)";
       ctx.strokeRect(x0 - 6 * dpr, y0 - 6 * dpr, x1 - x0 + 12 * dpr, y1 - y0 + 12 * dpr); ctx.restore();
@@ -398,7 +398,7 @@ function estimate() {
   estT = setTimeout(async () => {
     if (!S.video || !$("#model").value) return;
     try {
-      const r = await call("/api/estimate", { video: S.video.path, res: S.res, frames: S.frames, fast: S.fast, model: $("#model").value, steps: +$("#steps").value || null });
+      const r = await call("/api/estimate", { video: S.video.path, res: S.res, frames: S.frames, fast: S.fast, model: $("#model").value, steps: +$("#steps").value || null, remove: S.task === "remove" });
       S.est = r; updateGo();
     } catch { }
   }, 150);
@@ -417,7 +417,7 @@ function updateGo() {
   const m = missing();
   $("#goBtn").disabled = !!m || S.running;
   const e = S.est;
-  $("#est").textContent = m || (e ? `About ${fmtDur(e.seconds)} · ${e.fast ? "Fast" : "Best quality"} · result ${e.out[0]}×${e.out[1]}` : "");
+  $("#est").textContent = m || (e ? `About ${fmtDur(e.seconds)} · ${e.remover ? "Clean remove" : e.fast ? "Fast" : "Best quality"} · result ${e.out[0]}×${e.out[1]}` : "");
 }
 
 // ---------- run ----------
@@ -442,10 +442,13 @@ async function go(a = args()) {
 }
 $("#goBtn").onclick = () => { S.autoRetried = false; go(); };
 // Replace / Remove
+$("#removerLink").onclick = e => { e.preventDefault(); show("models"); };
 const PROMPT_TIP = $("#prompt").placeholder;
 segPick("taskSeg", "task", t => {
   S.task = t; const rm = t === "remove";
-  $("#removeNote").classList.toggle("hidden", !rm); $("#shapeRow").classList.toggle("hidden", rm);  // removal always uses a box
+  $("#removeNote").classList.toggle("hidden", !rm); $("#removerTip").hidden = !!S.state?.remover;
+  $("#shapeRow").classList.toggle("hidden", rm);  // removal picks its own mask shape
+  for (const id of ["speedSeg", "model"]) $("#" + id).closest(".row").classList.toggle("hidden", rm && !!S.state?.remover);  // the remover has fixed settings
   $("#imgDrop").classList.toggle("hidden", rm || !!S.ref); $("#ref").classList.toggle("hidden", rm || !S.ref);
   $("#objH").textContent = rm ? "Remove object" : "New object";
   $("#promptH").textContent = rm ? "What's behind it" : "Describe it";
@@ -579,7 +582,7 @@ function openResult(it) {
 $("#openResults").onclick = () => call("/api/open_folder", { which: "results" });
 
 // ---------- models ----------
-const GROUPS = [["Essentials", m => m.required], ["Better quality", m => m.key === "vace14"], ["Faster", m => m.key.startsWith("fast") && !m.required], ["More precise selection", m => m.key === "sam2l"]];
+const GROUPS = [["Essentials", m => m.required], ["Better quality", m => m.key === "vace14"], ["Faster", m => m.key.startsWith("fast") && !m.required], ["More precise selection", m => m.key === "sam2l"], ["Cleaner removal", m => m.key === "remover"]];
 let modelPoll;
 async function loadModels() {
   const r = await call("/api/models");

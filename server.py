@@ -79,12 +79,16 @@ def speed_table():
 
 
 # Measured on an M5 / 24 GB at 832x480: seconds per step for 9 latent frames (33 video frames).
-BASE = {"1.3B|fast": 35.0, "1.3B|quality": 70.0, "14B|fast": 160.0, "14B|quality": 320.0}
+BASE = {"1.3B|fast": 35.0, "1.3B|quality": 70.0, "14B|fast": 160.0, "14B|quality": 320.0, "remover": 10.0}
 
 
-def estimate(model, w, h, frames, fast, steps):
+def speed_key(model, fast, remover=False):
+    return "remover" if remover else f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"
+
+
+def estimate(model, w, h, frames, fast, steps, remover=False):
     """Seconds for a run: steps × per-step time scaled from the last measurement (or BASE) by tokens^1.3, plus overhead."""
-    key = f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"
+    key = speed_key(model, fast, remover)
     ref = speed_table().get(key) or {"per": BASE[key], "tokens": 832 * 480 * 9}
     per = ref["per"] * (w * h * min(latent(frames), latent(swap.WINDOW)) / ref["tokens"]) ** 1.3
     return int(steps * per * windows(frames) + 25 + frames * 0.6)
@@ -96,10 +100,10 @@ def windows(frames):
     return 1 if lat <= win else -(-(lat - ov) // (win - ov))
 
 
-def record_speed(model, fast, w, h, frames, per):
+def record_speed(model, fast, w, h, frames, per, remover=False):
     """Remember seconds per step for one window, so long and short clips calibrate each other."""
     if per <= 0: return
-    t = speed_table(); t[f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"] = {
+    t = speed_table(); t[speed_key(model, fast, remover)] = {
         "per": per / windows(frames), "tokens": w * h * min(latent(frames), latent(swap.WINDOW))}
     SPEED.write_text(json.dumps(t))
 
@@ -187,9 +191,10 @@ def run_job(a):
                         grow=a["grow"], strength=a["strength"], res=a["res"], model=a["model"], negative_prompt=a.get("negative") or None,
                         fast=a["fast"], steps=a.get("steps") or None, sam=a["sam"], feather=a["feather"], cache=a.get("cache", False),
                         shape="box" if a.get("shape") == "box" else "outline")
-        fast = "50" in wf
-        steps = wf["16"]["inputs"]["steps"]
-        job.update(estimate=estimate(a["model"], w, h, a["frames"], fast, steps), steps_total=steps)
+        rem = "46" in wf  # MiniMax-Remover graph
+        fast = "50" in wf or rem
+        steps = (wf.get("16") or wf["46"])["inputs"]["steps"]
+        job.update(estimate=estimate(a["model"], w, h, a["frames"], fast, steps, rem), steps_total=steps)
         last_per = 0
         gen = swap.run(wf, poll=1)
         try:
@@ -202,7 +207,7 @@ def run_job(a):
         except StopIteration as done:
             job["live"] = {"phase": "Finishing"}
             out = swap.finish(a["video"], a["start"], done.value)
-        record_speed(a["model"], fast, w, h, a["frames"], last_per)
+        record_speed(a["model"], fast, w, h, a["frames"], last_per, rem)
         try:
             before = before_clip(a["video"], a["start"], out["result"])
             job.update(before=str(before), before_url=url(before))
@@ -317,7 +322,7 @@ class H(BaseHTTPRequestHandler):
                 return self.json({"version": VERSION, "engine": swap.comfy_up(), "accepted": (swap.DATA / "accepted").exists(),
                                   "missing": mm.missing_required(), "models": swap.models(), "ram": round(mm.ram_gb()),
                                   "disk_free": round(mm.disk_free_gb()), "fast": {k: bool(swap.fast_mode(k)) for k in swap.FAST},
-                                  "sam_large": mm.installed("sam2l"), "platform": sys.platform, "ai": ai.state(),
+                                  "sam_large": mm.installed("sam2l"), "remover": swap.remover_installed(), "platform": sys.platform, "ai": ai.state(),
                                   "negative": json.load(open(swap.HERE / "object_swap_api.json"))["13"]["inputs"]["text"]})
             if u.path == "/api/job":
                 j = {k: v for k, v in job.items() if k not in ("cancel",)}
@@ -402,8 +407,11 @@ class H(BaseHTTPRequestHandler):
                 p = swap.probe(a["video"]); w, h = swap.work_size(p["w"], p["h"], a["res"])
                 fm = a["fast"] and swap.fast_mode(a["model"]); fast = bool(fm)
                 steps = a.get("steps") or (fm["steps"] if fm else swap.QUALITY["steps"])
-                return self.json({"seconds": estimate(a["model"], w, h, a["frames"], fast, steps), "w": w, "h": h,
-                                  "out": swap.out_size(p["w"], p["h"]), "fast": fast, "steps": steps})
+                rem = bool(a.get("remove") and swap.remover_installed())
+                if rem: fast, steps = True, 12
+                return self.json({"seconds": estimate(a["model"], w, h, a["frames"], fast, steps, rem), "w": w, "h": h,
+                                  "out": swap.out_size(p["w"], p["h"]), "fast": fast, "steps": steps,
+                                  "remover": rem})
             if u.path == "/api/strip": return self.json({"urls": strip(mine(a["video"]), min(int(a.get("n", 12)), 30))})
             if u.path == "/api/probe": return self.json(info(mine(a["path"])))
             if u.path == "/api/ai/config":
