@@ -198,7 +198,7 @@ function draw() {
       ctx.drawImage(t, 0, 0);
     }
     if (S.maskBox && (S.task === "remove" ? !S.state?.remover : S.shape === "box")) {  // free shape / remove: the whole box is regenerated
-      const [x0, y0, x1, y1] = S.maskBox, dpr = devicePixelRatio || 1;
+      const [x0, y0, x1, y1] = S.task === "remove" ? S.maskBox : fitBox(S.maskBox), dpr = devicePixelRatio || 1;
       ctx.save(); ctx.setLineDash([6 * dpr, 5 * dpr]); ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "rgba(255,255,255,.85)";
       ctx.strokeRect(x0 - 6 * dpr, y0 - 6 * dpr, x1 - x0 + 12 * dpr, y1 - y0 + 12 * dpr); ctx.restore();
     }
@@ -384,6 +384,7 @@ let refImgEl = null;
 async function takeRef(file) {
   if (!file) return;
   try {
+    S.mirror = false; $("#refFlip").setAttribute("aria-pressed", false); refBox.classList.remove("flip");
     S.ref = await upload(file); S.refPoints = []; S.refBox = null; S.refHist = []; S.cut = null; S.cutMask = null; S.isoReq++;
     $("#imgDrop").classList.add("hidden"); $("#ref").classList.remove("hidden");
     if (!refImgEl) { refImgEl = new Image(); refImgEl.alt = "Reference image"; refBox.prepend(refImgEl); }
@@ -406,7 +407,7 @@ async function isolate() {
   try {
     const r = await call("/api/cutout", { image: S.ref.path, points: S.refPoints, box: S.refBox, sam: $("#samLarge").checked ? "large" : "base" });
     if (id !== S.isoReq) return;
-    S.cut = r; refImgEl.src = r.url;
+    S.cut = r; refImgEl.src = r.url; draw();  // its proportions reshape the frame on the video
     const m = new Image(); m.src = r.mask_url; await m.decode(); S.cutMask = m;
     $("#isolateHint").textContent = auto ? (S.state?.matte ? "Isolated automatically. Not right? Fix the selection." : "Isolated. For more accurate edges, install the Background remover in Models.")
       : "Isolated with your taps.";
@@ -475,13 +476,27 @@ $("#isoModal").addEventListener("click", e => { if (e.target.id === "isoModal") 
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#isoModal").classList.add("hidden"); });
 new ResizeObserver(() => drawIso()).observe(isoStage);
 
+// Where the new object goes (free shape): the reference's proportions and the chosen size, standing where the old one
+// stood. Same rule as KinoswapMaskToBoxes in engine_nodes, which makes the real mask.
+function fitBox([x0, y0, x1, y1]) {
+  const a = S.cut?.aspect || 0, k = S.size, bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  let [nw, nh] = a && bw / bh > a ? [bw, bw / a] : a ? [bh * a, bh] : [bw, bh];
+  nw *= k; nh *= k; const room = (y1 + 1) * .92; if (nh > room) { nw *= room / nh; nh = room; }
+  const cx = (x0 + x1 + 1) / 2;
+  return [Math.min(x0, Math.floor(cx - nw / 2)), Math.min(y0, Math.floor(y1 + 1 - nh)), Math.max(x1, Math.ceil(cx + nw / 2) - 1), y1];
+}
+S.size = 1; S.mirror = false;
+$("#size").addEventListener("input", e => { S.size = +e.target.value; draw(); });
+$("#refFlip").onclick = () => {
+  S.mirror = !S.mirror; $("#refFlip").setAttribute("aria-pressed", S.mirror); $("#refBox").classList.toggle("flip", S.mirror);
+};
 // ---------- settings ----------
 function pressed(group, b) { $$(`#${group} button`).forEach(x => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", x === b); }); }
 function segPick(id, attr, fn) { $$(`#${id} button`).forEach(b => b.onclick = () => { pressed(id, b); fn(b.dataset[attr]); estimate(); updateGo(); }); }
 function pickLen(f) { S.frames = +f; pressed("lenSeg", $(`#lenSeg button[data-f="${S.frames}"]`)); if (S.video) { S.start = Math.min(S.start, Math.max(0, S.video.duration - segLen())); const a = S.at; fitWindow(); drawTrack(); if (a !== S.at) grabFrame(); } }
 segPick("lenSeg", "f", pickLen);
 segPick("speedSeg", "fast", v => S.fast = v === "1");
-segPick("shapeSeg", "shape", v => { S.shape = v; draw(); });
+segPick("shapeSeg", "shape", v => { S.shape = v; $("#sizeRow").classList.toggle("hidden", v !== "box"); draw(); });
 segPick("resSeg", "res", v => { S.res = v; if (S.video) { S.mask = null; grabFrame(); } });
 $("#model").onchange = () => estimate();
 function slider(id, out, fmt) {
@@ -492,6 +507,7 @@ function slider(id, out, fmt) {
 slider("grow", "growOut", v => v + " px");
 slider("feather", "featherOut", v => v);
 slider("strength", "strengthOut", v => v.toFixed(2));
+slider("size", "sizeOut", v => v < 1.01 ? "Same" : "+" + Math.round(v * 100 - 100) + "%");
 slider("steps", "stepsOut", v => v ? v : "Auto").addEventListener("change", estimate);
 $("#dice").onclick = () => $("#seed").value = Math.floor(Math.random() * 1e6);
 $("#prompt").addEventListener("input", updateGo);
@@ -534,6 +550,7 @@ function args() {
     grow: +$("#grow").value, feather: +$("#feather").value, strength: +$("#strength").value, steps: steps || null,
     sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(),
     shape: S.task === "remove" ? "outline" : S.shape,  // removal chooses its own mask
+    size: S.size, mirror: S.mirror,
   };
 }
 async function go(a = args()) {
@@ -568,6 +585,7 @@ function removerUI() {  // also rerun on state refresh: installing Clean remove 
   const rm = S.task === "remove", rem = rm && !!S.state?.remover;
   $("#removeNote").classList.toggle("hidden", !rm); $("#removerTip").hidden = !!S.state?.remover;
   $("#shapeRow").classList.toggle("hidden", rm);  // removal picks its own mask shape
+  $("#sizeRow").classList.toggle("hidden", rm || S.shape !== "box");
   for (const id of ["speedSeg", "model"]) $("#" + id).closest(".row").classList.toggle("hidden", rem);  // the remover has fixed settings
   $("#prompt").closest(".sec").classList.toggle("hidden", rem);  // and reads no text
   if (rem !== !!S.est?.remover) estimate();

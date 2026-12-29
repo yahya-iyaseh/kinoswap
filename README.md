@@ -76,7 +76,10 @@ made only for erasing and is faster, but its licence allows **non-commercial use
 swap model, which may put a new object in the gap (try **Another take**, or describe what's behind it).
 
 **Shape.** By default (**Free shape**) the app regenerates a box around the object (shown dashed on the video), so a
-tall vase can replace a short mug. **Same outline** makes the new object fill the old one's exact silhouette and touches
+tall vase can replace a short mug. The box takes the proportions of the isolated reference (or of a product photo on
+white) and stands where the old object stood, shrunk if it wouldn't fit under the top of the frame. **Size of the new
+object** makes it bigger (it always covers the old object, so it can't make it smaller), and **Flip left–right** on the
+reference turns the new object to face the other way. **Same outline** makes the new object fill the old one's exact silhouette and touches
 less of the scene: use it only for a similar object, such as one mug for another (the large model otherwise copies
 details like handles into the new object).
 

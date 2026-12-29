@@ -94,10 +94,38 @@ def _put(src, name):
     return dst.name
 
 
+def object_aspect(im):
+    """Width / height of the object in a picture on a plain white background (a cut-out or a product photo), else None."""
+    g = im.convert("L"); W, H = g.size
+    border = [g.getpixel((x, y)) for x in range(0, W, max(1, W // 40)) for y in (0, H - 1)] + \
+             [g.getpixel((x, y)) for y in range(0, H, max(1, H // 40)) for x in (0, W - 1)]
+    box = g.point(lambda v: 255 if v < 235 else 0).getbbox() if min(border) >= 235 else None
+    return (box[2] - box[0]) / max(1, box[3] - box[1]) if box else None
+
+
+def _reference(image, w, h, mirror=False):
+    """The reference as the model needs it: padded with white to the clip's shape (the model centre-crops it to that
+    shape, which cut the top and bottom off tall objects), optionally mirrored. Returns (path, aspect): aspect = width /
+    height of the object when it sits on a plain white background (a cut-out or a product photo), else None."""
+    from PIL import Image, ImageOps
+    im = Image.open(image).convert("RGB")
+    if mirror: im = ImageOps.mirror(im)
+    aspect, (W, H) = object_aspect(im), im.size
+    k = min(w / W, h / H)
+    canvas = Image.new("RGB", (w, h), "white")
+    canvas.paste(im.resize((max(1, round(W * k)), max(1, round(H * k))), Image.LANCZOS), ((w - round(W * k)) // 2, (h - round(H * k)) // 2))
+    out = ROOT / "input" / "swap_obj.png"
+    out.parent.mkdir(parents=True, exist_ok=True); canvas.save(out)
+    return out, aspect
+
+
 def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, strength=1.0, res="480p", model=None,
-          negative_prompt=None, fast=True, steps=None, cfg=None, sam="base", feather=6, cache=False, shape="outline"):
+          negative_prompt=None, fast=True, steps=None, cfg=None, sam="base", feather=6, cache=False, shape="outline", size=1.0,
+          mirror=False):
     """Swap workflow. points: (x, y[, include]) in 0..1 of the frame. fast: distill LoRA if installed, else quality settings.
-    shape: "outline" follows the old object's outline; "box" frees the new object's shape (always used to remove)."""
+    shape: "outline" follows the old object's outline; "box" frees the new object's shape (always used to remove).
+    size (box only): the new object's area relative to the old one; its shape follows the reference object. mirror: flip
+    the reference left-right (when it faces the other way)."""
     p = probe(video)
     frames = min(int(frames), int((p["duration"] - start) * FPS + 1e-6) or int(frames))  # a clip a little short of the length asked
     frames = max(5, (frames - 1) // 4 * 4 + 1)  # Wan needs 4n+1 frames
@@ -109,7 +137,8 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     vname = _put(video, "swap_in")
     skip = round(start * FPS)
     wf["1"]["inputs"].update(video=vname, custom_width=w, custom_height=h, frame_load_cap=frames, skip_first_frames=skip)
-    if image: wf["2"]["inputs"]["image"] = _put(image, "swap_obj")
+    aspect = None
+    if image: ref, aspect = _reference(image, w, h, mirror); wf["2"]["inputs"]["image"] = ref.name
     else:  # remove: no reference; describe the background instead of an object
         del wf["2"]; wf["15"]["inputs"].pop("reference_image")
         grow = int(grow) + 20  # a removed object leaves edges and a contact shadow; any left behind gets rebuilt into a blob
@@ -121,7 +150,8 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     wf["4"]["inputs"].update(device=DEVICE, model=SAM.get(sam, SAM["base"]))
     remover = not image and remover_installed()
     if shape == "box" or (not image and not remover):  # an outline-shaped hole makes VACE paint an object of that shape back in
-        wf["29"] = {"class_type": "KinoswapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2}}
+        wf["29"] = {"class_type": "KinoswapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2,
+                                                                   "aspect": float(aspect or 0), "scale": float(size)}}
         wf["6"]["inputs"]["mask"] = ["29", 0]; wf["23"]["inputs"]["mask"] = ["29", 0]
     wf["6"]["inputs"]["expand"] = int(grow)
     wf["23"]["inputs"].update(expand=int(grow) + 4, blur_radius=float(feather))

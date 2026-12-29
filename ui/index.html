@@ -157,6 +157,7 @@
               <label class="switch"><input type="checkbox" id="isolate"><span class="knob"></span>Isolate object</label>
               <p class="sub" id="isolateHint">Removes the background so only the object guides the swap.</p>
               <button class="btn plain small hidden" id="isoOpen" style="margin-left:-8px">Fix the selection…</button>
+              <button class="btn plain small" id="refFlip" style="margin-left:-8px" aria-pressed="false" title="Mirror the reference when the object faces the other way from the one in the video">Flip left–right</button>
               <button class="btn plain small" id="refChange" style="margin-left:-8px">Replace image</button>
             </div>
           </div>
@@ -164,6 +165,9 @@
             <div class="seg" id="shapeSeg" role="group" aria-label="Shape of the new object">
               <button data-shape="box" class="active" aria-pressed="true" title="The new object can be taller, wider or a different form">Free shape</button>
               <button data-shape="outline" aria-pressed="false" title="The new object fills the old one's outline exactly: best for a similar object, e.g. another mug">Same outline</button></div></div>
+          <div class="field" id="sizeRow"><label for="size">Size of the new object<output id="sizeOut">Same</output></label>
+            <input type="range" id="size" min="1" max="2.5" step="0.05" value="1">
+            <p class="sub" id="sizeHint">The dashed frame on the video shows the space it gets: the reference's proportions (isolate it), standing where the old one stood. It always covers the old object, so it can grow but not shrink.</p></div>
         </section>
 
         <section class="sec">

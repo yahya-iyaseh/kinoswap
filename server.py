@@ -224,7 +224,7 @@ def run_job(a):
         wf = swap.build(a["video"], a["image"], a["prompt"], a["points"], frames=a["frames"], seed=a["seed"], start=a["start"],
                         grow=a["grow"], strength=a["strength"], res=a["res"], model=a["model"], negative_prompt=a.get("negative") or None,
                         fast=a["fast"], steps=a.get("steps") or None, sam=a["sam"], feather=a["feather"], cache=a.get("cache", False),
-                        shape="box" if a.get("shape") == "box" else "outline")
+                        shape="box" if a.get("shape") == "box" else "outline", size=float(a.get("size") or 1.0), mirror=bool(a.get("mirror")))
         rem = "46" in wf  # MiniMax-Remover graph
         fast = "50" in wf or rem
         steps = (wf.get("16") or wf["46"])["inputs"]["steps"]
@@ -441,7 +441,9 @@ class H(BaseHTTPRequestHandler):
                 if job.get("state") == "running": raise RuntimeError("Wait for the current swap to finish to edit the reference.")
                 out = TMP / f"cutout_{uuid.uuid4().hex[:8]}.png"
                 swap.cutout(a["image"], a.get("points") or [], out, a.get("sam", "base"), box=a.get("box"))
-                return self.json({"path": str(out), "url": url(out), "mask_url": url(out.with_suffix(".mask.png"))})
+                from PIL import Image
+                return self.json({"path": str(out), "url": url(out), "mask_url": url(out.with_suffix(".mask.png")),
+                                  "aspect": swap.object_aspect(Image.open(out))})
             if u.path == "/api/estimate":
                 p = swap.probe(a["video"]); w, h = swap.work_size(p["w"], p["h"], a["res"])
                 fm = a["fast"] and swap.fast_mode(a["model"]); fast = bool(fm)

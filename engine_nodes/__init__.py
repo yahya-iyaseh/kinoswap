@@ -1,5 +1,6 @@
 """Kinoswap's own engine nodes (linked into ComfyUI/custom_nodes by install.sh)."""
 import json
+import math
 import torch
 import torch.nn.functional as F
 
@@ -11,13 +12,17 @@ class MaskToBoxes:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"mask": ("MASK",), "pad": ("INT", {"default": 0, "min": 0, "max": 512}),
-                             "smooth": ("INT", {"default": 2, "min": 0, "max": 16})}}
+                             "smooth": ("INT", {"default": 2, "min": 0, "max": 16})},
+                "optional": {"aspect": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 20.0, "step": 0.01}),
+                             "scale": ("FLOAT", {"default": 1.0, "min": 0.25, "max": 4.0, "step": 0.05})}}
 
     RETURN_TYPES = ("MASK",)
     FUNCTION = "run"
     CATEGORY = "kinoswap"
 
-    def run(self, mask, pad, smooth):
+    def run(self, mask, pad, smooth, aspect=0.0, scale=1.0):
+        """aspect (new object's width / height, 0 = keep) and scale reshape each box around the old one: same centre
+        line and same bottom (objects stand on something), at least covering the old object so it is always replaced."""
         if mask.dim() == 2: mask = mask[None]
         n, h, w = mask.shape
         boxes = []
@@ -30,6 +35,13 @@ class MaskToBoxes:
             near = [c for c in boxes[max(0, i - smooth):i + smooth + 1] if c]
             y0, y1 = min(c[0] for c in near), max(c[1] for c in near)
             x0, x1 = min(c[2] for c in near), max(c[3] for c in near)
+            bw, bh = x1 - x0 + 1, y1 - y0 + 1
+            nw, nh = (bw, bw / aspect) if aspect and bw / bh > aspect else ((bh * aspect, bh) if aspect else (bw, bh))
+            nw, nh, cx = nw * scale, nh * scale, (x0 + x1 + 1) / 2  # pixel edges: [x0, x1 + 1)
+            room = (y1 + 1) * 0.92  # an object taller than the space above the old one's base would be cut off: shrink it
+            if nh > room: nw, nh = nw * room / nh, room
+            x0, x1 = min(x0, math.floor(cx - nw / 2 + 1e-6)), max(x1, math.ceil(cx + nw / 2 - 1e-6) - 1)
+            y0 = min(y0, math.floor(y1 + 1 - nh + 1e-6))
             out[i, max(0, y0 - pad):min(h, y1 + pad + 1), max(0, x0 - pad):min(w, x1 + pad + 1)] = 1
         return (out,)
 
@@ -153,4 +165,11 @@ if __name__ == "__main__":  # self-check: a moving square becomes boxes; an empt
     assert o[2].sum() == 0, "empty frame stays empty"
     assert o[0, 1:7, 1:7].all() and o[0].sum() == 36, "frame 0 joins frame 1's box, padded"
     assert o[3, 9:13, 9:13].all() and o[3].sum() == 16
+    t = torch.zeros(1, 40, 40); t[0, 20:30, 10:30] = 1  # a wide 20x10 object, replaced by a tall one (aspect 0.5)
+    o, = MaskToBoxes().run(t, pad=0, smooth=0, aspect=0.5)
+    ys, xs = torch.nonzero(o[0], as_tuple=True)
+    assert (int(ys.min()), int(ys.max()), int(xs.min()), int(xs.max())) == (2, 29, 10, 29), "taller, same bottom, shrunk to fit under the top"
+    o, = MaskToBoxes().run(t, pad=0, smooth=0, scale=1.5)
+    ys, xs = torch.nonzero(o[0], as_tuple=True)
+    assert int(ys.max()) == 29 and int(xs.min()) == 5 and int(xs.max()) == 34, "bigger around the same centre and bottom"
     print("ok")
