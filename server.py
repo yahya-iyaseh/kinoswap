@@ -195,12 +195,17 @@ def full_video(result):
     return out
 
 
+finder_ok = True  # until Finder refuses once; then skip it for this session (each refusal can take 20 s)
+
+
 def trash(path):
     """Move to the system Trash (recoverable)."""
+    global finder_ok
     if sys.platform == "darwin":
-        try: ok = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete POSIX file "{path}"'],
-                                 capture_output=True, timeout=20).returncode == 0
+        try: ok = finder_ok and subprocess.run(["osascript", "-e", f'tell application "Finder" to delete POSIX file "{path}"'],
+                                               capture_output=True, timeout=20).returncode == 0
         except subprocess.TimeoutExpired: ok = False  # a permission prompt nobody answered
+        finder_ok = ok
         if not ok:  # no permission to script Finder: move it into the Trash folder ourselves (no "Put Back", still recoverable)
             src, bin_ = pathlib.Path(path), pathlib.Path.home() / ".Trash"
             dst = bin_ / src.name
