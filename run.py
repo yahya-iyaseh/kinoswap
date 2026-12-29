@@ -463,9 +463,15 @@ def start_comfy(wait=120):
     return proc
 
 
-def stop_comfy():
+def signal_engine(sig):
+    """Send a signal to the engine process: STOP freezes it mid-step (memory stays held), CONT carries on where it was."""
     pids = subprocess.run(["lsof", "-ti", f"tcp:{PORT}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
-    if pids: subprocess.run(["kill", *pids])
+    if pids: subprocess.run(["kill", f"-{sig}", *pids])
+    return pids
+
+
+def stop_comfy():
+    if signal_engine("CONT"): signal_engine("TERM")  # CONT first: a paused engine can't act on the kill
     for _ in range(20):
         if not comfy_up(): break
         time.sleep(0.5)

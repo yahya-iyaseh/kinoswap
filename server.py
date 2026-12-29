@@ -239,6 +239,7 @@ def run_job(a):
                 job["elapsed"] = next(gen)
                 st = swap.status()
                 if job.get("cancel"): raise RuntimeError("Cancelled")
+                if job.get("paused"): continue  # the engine is frozen: keep the last progress on screen
                 if st.get("phase") == "Generating" and st.get("steps") != steps:  # some other bar (model load, VAE decode)
                     st = {"phase": "Generating", "step": steps, "steps": steps} if last_per else {}
                 elif st.get("phase") == "Generating" and st.get("per_step"): last_per = st["per_step"]
@@ -246,7 +247,7 @@ def run_job(a):
         except StopIteration as done:
             job["live"] = {"phase": "Finishing"}
             out = swap.finish(a["video"], a["start"], done.value)
-        record_speed(a["model"], fast, w, h, a["frames"], last_per, rem)
+        if not job.get("held"): record_speed(a["model"], fast, w, h, a["frames"], last_per, rem)  # a pause skews the step time
         try:
             before = before_clip(a["video"], a["start"], out["result"])
             job.update(before=str(before), before_url=url(before))
@@ -261,6 +262,7 @@ def run_job(a):
         msg = str(e)
         if "Cancelled" in msg or "Interrupted" in msg or "interrupt" in msg.lower(): job.update(state="idle", note="Cancelled")
         else: job.update(state="error", error=msg[:600])
+    finally: job["paused"] = False
 
 
 def start_job(a):
@@ -273,8 +275,15 @@ def start_job(a):
     threading.Thread(target=run_job, args=(a,), daemon=True).start()
 
 
+def pause_job(on):
+    if job.get("state") != "running": raise RuntimeError("Nothing is generating.")
+    swap.signal_engine("STOP" if on else "CONT")
+    job.update(paused=on, held=job.get("held") or on)
+
+
 def cancel_job():
     job["cancel"] = True
+    if job.get("paused"): pause_job(False)
     for path, body in (("/interrupt", b"{}"), ("/queue", b'{"clear": true}')):
         try: urllib.request.urlopen(urllib.request.Request(swap.API + path, body, {"Content-Type": "application/json"}), timeout=5)
         except Exception: pass
@@ -359,7 +368,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/media":
                 return self.file(q["p"]) if allowed(q.get("p", "")) else self.send(403, b"forbidden", "text/plain")
             if u.path == "/api/state":
-                return self.json({"version": VERSION, "engine": swap.comfy_up(), "accepted": (swap.DATA / "accepted").exists(),
+                return self.json({"version": VERSION, "engine": bool(job.get("paused")) or swap.comfy_up(), "accepted": (swap.DATA / "accepted").exists(),
                                   "missing": mm.missing_required(), "models": swap.models(), "ram": round(mm.ram_gb()),
                                   "fit": {"1.3B": mm.fit("vace13"), "14B": mm.fit("vace14")},
                                   "disk_free": round(mm.disk_free_gb()), "fast": {k: bool(swap.fast_mode(k)) for k in swap.FAST},
@@ -371,7 +380,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/models": return self.json({"models": model_list(), "ram": round(mm.ram_gb()), "disk_free": round(mm.disk_free_gb()),
                                                           "dir": str(swap.ROOT / "models")})
             if u.path == "/api/library": return self.json({"items": results(), "dir": str(OUT)})
-            if u.path == "/api/system": return self.json({"engine": swap.comfy_up(), "memory": memory(), "log": str(swap.LOG)})
+            if u.path == "/api/system": return self.json({"engine": bool(job.get("paused")) or swap.comfy_up(), "memory": memory(), "log": str(swap.LOG)})
             return self.send(404, b"not found", "text/plain")
         except Exception as e:
             return self.json({"error": str(e)[:500]}, 500)
@@ -469,6 +478,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/ai/check": return self.json(ai.check(mine(a["result"]), mine(a.get("image")), a.get("prompt", ""), mine(a.get("before"))))
             if u.path == "/api/run": start_job(a); return self.json({"ok": True})
             if u.path == "/api/cancel": cancel_job(); return self.json({"ok": True})
+            if u.path == "/api/pause": pause_job(bool(a.get("on"))); return self.json({"ok": True})
             if u.path == "/api/reset": job.clear(); job["state"] = "idle"; return self.json({"ok": True})
             if u.path == "/api/full":
                 f = full_video(mine(a["path"])); return self.json({"path": str(f), "url": url(f)})

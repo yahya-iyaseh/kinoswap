@@ -28,4 +28,5 @@ else:
 webview.settings["ALLOW_DOWNLOADS"] = True
 webview.start()
 if started: swap.stop_comfy()  # free the memory when the app quits
+elif server.job.get("paused"): swap.signal_engine("CONT")  # an engine we didn't start: don't leave it frozen
 os._exit(0)

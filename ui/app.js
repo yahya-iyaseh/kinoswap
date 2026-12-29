@@ -595,6 +595,13 @@ function removerUI() {  // also rerun on state refresh: installing Clean remove 
   draw();
 }
 $("#cancelBtn").onclick = () => call("/api/cancel", {}).catch(() => { });
+$("#pauseBtn").onclick = () => call("/api/pause", { on: !S.paused }).then(poll1).catch(e => toast(e.message, true));
+const poll1 = () => call("/api/job").then(j => j.state === "running" && showPause(j)).catch(() => { });
+function showPause(j) {  // the frozen engine keeps its place; elapsed and progress hold still
+  S.paused = !!j.paused; $("#pauseBtn").textContent = S.paused ? "Continue" : "Pause";
+  $("#genFx").classList.toggle("paused", S.paused);
+  if (S.paused) { $("#progText").textContent = "Paused"; $("#genText").textContent = "Paused · press Continue to carry on"; }
+}
 function setRoute(p, frac) {
   const order = ["prep", "track", "gen", "fin"], i = order.indexOf(p);
   $$("#route li").forEach((li, k) => { li.classList.toggle("done", k < i); li.classList.toggle("now", k === i); });
@@ -618,10 +625,10 @@ async function poll() {
     $("#progTime").textContent = `${clock(el)}${left ? " · ~" + fmtDur(left) + " left" : ""}`;
     $("#genText").textContent = text + (left ? ` · about ${fmtDur(left)} left` : "");
     if (!genOn) lockUI();
-    setEngine("busy", "Swapping…");
+    showPause(j); setEngine(S.paused ? "paused" : "busy", S.paused ? "Paused" : "Swapping…");
     setTimeout(poll, 1000); return;
   }
-  S.running = false; lockUI(); $("#progress").classList.add("hidden"); refreshState();
+  S.running = false; showPause(j); lockUI(); $("#progress").classList.add("hidden"); refreshState();
   if (j.state !== "done") $("#goBar").classList.remove("hidden");
   const away = jobTab != null && jobTab !== P[cur].id && P.find(t => t.id === jobTab);  // finished in a tab not on screen
   const gone = jobTab != null && !P.some(t => t.id === jobTab);  // its tab was closed

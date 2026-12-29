@@ -61,7 +61,7 @@ On first start you'll be asked to accept responsibility for how you use the tool
    wrong thing, click the image (or **Fix the selection…**) to open a larger editor: tap the object to keep it, drag a box
    around it, or switch to **Remove** (or hold ⌥) and tap a part to take it out. **Automatic** starts over. Install the
    **Background remover** (BiRefNet, 0.44 GB) in **Models** for clean edges. **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
-5. Press **Swap**. You'll see each stage and the time left, and can cancel at any point.
+5. Press **Swap**. You'll see each stage and the time left, and can cancel at any point. **Pause** freezes the swap where it is (the Mac's processor and graphics are free again, but its memory stays in use) and **Continue** picks it up from the same step. Quitting Kinoswap while paused ends the swap.
 **Projects.** Each tab above the video is a project with its own clip, taps, reference, settings and result; switch
 between them and close the ones you're done with (×). **+** or ⌘T, or **New project** in the Library, starts a new one,
 and opening a swap from the Library reopens it as a project with everything it was made with. Open tabs are kept when
