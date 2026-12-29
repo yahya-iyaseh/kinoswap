@@ -423,8 +423,8 @@ def run(wf, poll=5):
     try: pid = json.load(urllib.request.urlopen(req))["prompt_id"]
     except urllib.error.HTTPError as e:
         body = e.read().decode()
-        if "does not exist" in body:  # a node pack (or the app's own nodes) isn't installed in this engine
-            m = re.search(r"node (\w+) does not exist", body)
+        if "missing_node_type" in body or "does not exist" in body:  # a node pack (or the app's own nodes) isn't installed
+            m = re.search(r'"class_type": "(\w+)"', body) or re.search(r"[Nn]ode '?(\w+)'? (?:not found|does not exist)", body)
             raise RuntimeError(f"The engine is missing a component{' (' + m.group(1) + ')' if m else ''}. "
                                "Run ./install.sh again, then press Restart engine in System.")
         raise RuntimeError(body)

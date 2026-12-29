@@ -438,7 +438,7 @@ async function go(a = args()) {
     S.lastArgs = a; await call("/api/run", a);
     S.running = true; video.pause(); draw();
     $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); $("#verdict").classList.add("hidden");
-    S.tracked = false; setRoute("prep", 0); $("#progBar").style.width = "1%"; $("#progText").textContent = "Starting…"; $("#progTime").textContent = "";
+    S.tracked = S.genSeen = false; setRoute("prep", 0); $("#progBar").style.width = "1%"; $("#progText").textContent = "Starting…"; $("#progTime").textContent = "";
     poll();
   } catch (e) { toast(e.message, true); }
 }
@@ -481,7 +481,9 @@ async function poll() {
   if (j.state === "running") {
     const L = j.live || {}, el = j.elapsed || 0, est = j.estimate || 0;
     let phase = "prep", frac = Math.min(.06, el / Math.max(est, 1)), text = "Loading models…";
-    if (!L.phase && S.tracked) { phase = "gen"; frac = .16; text = "Preparing the model…"; }  // between tracking and the first step
+    if (L.phase === "Generating") S.genSeen = true;
+    if (!L.phase && S.genSeen) { phase = "fin"; frac = .97; text = "Finishing · blending into the original"; }
+    else if (!L.phase && S.tracked) { phase = "gen"; frac = .16; text = "Preparing the model…"; }  // between tracking and the first step
     if (L.phase === "Tracking the object") { S.tracked = true; phase = "track"; frac = .06 + .1 * L.step / L.steps; text = `Tracking the object · frame ${L.step} of ${L.steps}`; }
     if (L.phase === "Generating") { phase = "gen"; frac = .16 + .8 * L.step / L.steps; text = `Generating · step ${L.step} of ${L.steps}`; }
     if (L.phase === "Generating" && L.step === L.steps) { phase = "fin"; frac = .97; text = "Finishing · blending into the original"; }
@@ -494,7 +496,7 @@ async function poll() {
   }
   S.running = false; $("#progress").classList.add("hidden"); refreshState();
   if (j.state !== "done") $("#goBar").classList.remove("hidden");
-  if (j.state === "done") { S.video ? showResult(j) : openResult({ path: j.result, url: j.result_url, mask_url: j.mask_url, before: j.before, before_url: j.before_url, full: j.full }); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked) aiCheck(true); }
+  if (j.state === "done") { S.video ? showResult(j) : openResult({ path: j.result, url: j.result_url, mask_url: j.mask_url, before: j.before, before_url: j.before_url, full: j.full }); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked && S.lastArgs) aiCheck(true);  /* not after a reload: the request is unknown */ }
   else if (j.state === "error") toast(j.error, true, 8000);
   else if (j.note) toast(j.note);
   updateGo();

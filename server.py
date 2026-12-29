@@ -81,11 +81,14 @@ def speed_table():
 
 
 # Measured on an M5 / 24 GB at 832x480: seconds per step for 9 latent frames (33 video frames).
-BASE = {"1.3B|fast": 13.0, "1.3B|quality": 26.0, "14B|fast": 190.0, "14B|quality": 380.0, "remover": 10.0}
+# seconds per step at 832x480, 2 s. "|pt" = the engine runs with PyTorch attention (Mac, torch 2.16+): 3-6x faster than without
+BASE = {"1.3B|fast|pt": 13.0, "1.3B|quality|pt": 26.0, "14B|fast|pt": 190.0, "14B|quality|pt": 380.0,
+        "1.3B|fast": 35.0, "1.3B|quality": 70.0, "14B|fast": 160.0, "14B|quality": 320.0, "remover": 10.0}
+PT = sys.platform == "darwin" and swap.fast_mps_attention()
 
 
-def speed_key(model, fast, remover=False):
-    return "remover" if remover else f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"
+def speed_key(model, fast, remover=False):  # the remover runs its own attention, the same either way
+    return "remover" if remover else f"{swap.size_class(model)}|{'fast' if fast else 'quality'}" + ("|pt" if PT else "")
 
 
 def estimate(model, w, h, frames, fast, steps, remover=False):
@@ -93,7 +96,7 @@ def estimate(model, w, h, frames, fast, steps, remover=False):
     key = speed_key(model, fast, remover)
     ref = speed_table().get(key) or {"per": BASE[key], "tokens": 832 * 480 * 9}
     per = ref["per"] * (w * h * min(latent(frames), latent(swap.WINDOW)) / ref["tokens"]) ** 1.3
-    return int(steps * per * windows(frames) + 25 + frames * 0.6)
+    return int(steps * per * windows(frames) + 45 + frames * 1.2)  # overhead: tracking, loading, encoding, blending (measured)
 
 
 def windows(frames):
