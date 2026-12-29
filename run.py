@@ -38,8 +38,8 @@ def size_class(model):
 
 
 def probe(video):
-    """Display size (rotation applied), fps, duration, audio."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate:stream_side_data=rotation"
+    """Display size (rotation applied), fps, duration, audio, and whether it needs converting (HDR or not 8-bit 4:2:0)."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,pix_fmt,color_transfer:stream_side_data=rotation"
                           ":format=duration", "-of", "json", str(video)], capture_output=True, text=True).stdout
     j = json.loads(out)
     v = next(s for s in j["streams"] if s["codec_type"] == "video")
@@ -47,7 +47,8 @@ def probe(video):
     if any(abs(int(d.get("rotation", 0))) == 90 for d in v.get("side_data_list", [])): w, h = h, w
     n, d = (v.get("avg_frame_rate") or "0/1").split("/")
     return dict(w=w, h=h, fps=float(n) / float(d) if float(d) else 0, duration=float(j["format"].get("duration", 0)),
-                audio=any(s["codec_type"] == "audio" for s in j["streams"]))
+                audio=any(s["codec_type"] == "audio" for s in j["streams"]),
+                hdr=v.get("color_transfer") in ("smpte2084", "arib-std-b67"), plain=v.get("pix_fmt") in ("yuv420p", "yuvj420p"))
 
 
 def work_size(w, h, res="480p"):

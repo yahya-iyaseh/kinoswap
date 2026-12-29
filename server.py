@@ -350,10 +350,15 @@ class H(BaseHTTPRequestHandler):
             meta = info(dest)
             if not meta["w"]: raise ValueError("Not a video")
             play = dest
-            if ext not in (".mp4", ".m4v", ".mov"):  # make other formats playable in the window
-                play = dest.with_suffix(".mp4")
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
-                                "-c:a", "aac", str(play)], check=True)
+            if ext not in (".mp4", ".m4v", ".mov") or meta["hdr"] or not meta["plain"]:
+                # One standard copy that everything uses (window, tracking, model, final blend): other formats become
+                # playable, and HDR (e.g. iPhone HLG) is tone-mapped to SDR, which would otherwise come out washed out.
+                play = dest.with_name(dest.stem + "_sdr.mp4")
+                tone = "scale=out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709:out_range=tv," if meta["hdr"] else ""
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-vf", tone + "format=yuv420p", "-c:v", "libx264", "-crf", "14",
+                                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "192k",
+                                "-movflags", "+faststart", str(play)], check=True)
+                dest.unlink(missing_ok=True); meta = info(play)
             return self.json({"path": str(play), "url": url(play), "kind": "video", **meta})
         except Exception as e:
             dest.unlink(missing_ok=True)
