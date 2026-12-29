@@ -177,14 +177,16 @@ def results():
 def can_splice(meta):
     """A result can be put back into its whole video when that video is still here and longer than the result."""
     v = meta.get("video")
-    try: return bool(v and pathlib.Path(v).exists() and swap.probe(v)["duration"] > (meta.get("duration") or 0) + 0.3)
-    except Exception: return False
+    return bool(v and pathlib.Path(v).exists() and (meta.get("source_duration") or 0) > (meta.get("duration") or 0) + 0.3)
 
 
 def full_video(result):
     meta = json.loads(pathlib.Path(result).with_suffix(".json").read_text())
     out = pathlib.Path(result).with_name(pathlib.Path(result).stem + "_full.mp4")
-    if not out.exists(): swap.splice(meta["video"], meta["start"], result, out)
+    if not out.exists():  # build under a temporary name so a failed or interrupted run never looks finished
+        tmp = out.with_name(out.stem + ".part.mp4")
+        try: swap.splice(meta["video"], meta["start"], result, tmp); tmp.replace(out)
+        finally: tmp.unlink(missing_ok=True)
     return out
 
 
@@ -217,8 +219,10 @@ def run_job(a):
                 job["elapsed"] = next(gen)
                 st = swap.status()
                 if job.get("cancel"): raise RuntimeError("Cancelled")
+                if st.get("phase") == "Generating" and st.get("steps") != steps:  # some other bar (model load, VAE decode)
+                    st = {"phase": "Generating", "step": steps, "steps": steps} if last_per else {}
+                elif st.get("phase") == "Generating" and st.get("per_step"): last_per = st["per_step"]
                 job["live"] = st
-                if st.get("phase") == "Generating" and st.get("per_step"): last_per = st["per_step"]
         except StopIteration as done:
             job["live"] = {"phase": "Finishing"}
             out = swap.finish(a["video"], a["start"], done.value)
@@ -229,7 +233,7 @@ def run_job(a):
         except Exception: pass
         meta = {"prompt": a["prompt"], "duration": swap.probe(out["result"])["duration"], "mask": out.get("mask_check"),
                 "before": job.get("before"), "image": a["image"], "task": "remove" if not a["image"] else "replace",
-                "video": a["video"], "start": a["start"]}
+                "video": a["video"], "start": a["start"], "source_duration": p["duration"]}
         pathlib.Path(out["result"]).with_suffix(".json").write_text(json.dumps(meta))
         job.update(state="done", result=out.get("result"), result_url=url(out["result"]), full=can_splice(meta),
                    mask_url=url(out["mask_check"]) if out.get("mask_check") else None, marked=swap.is_marked(out["result"]))
@@ -379,14 +383,15 @@ class H(BaseHTTPRequestHandler):
                 m = swap.MAX_OUT  # results never exceed this, so neither does the working copy
                 fit = f"scale=w='if(gte(iw,ih),min(iw,{m}),-2)':h='if(gte(iw,ih),-2,min(ih,{m}))':flags=lanczos"
                 tone = ":out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709:out_range=tv" if meta["hdr"] else ""
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-vf", fit + tone + ",format=yuv420p", "-c:v", "libx264",
-                                "-preset", "fast", "-crf", "14",
-                                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "192k",
-                                "-movflags", "+faststart", str(play)], check=True)
+                enc = lambda vf: subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-vf", vf + ",format=yuv420p", "-c:v", "libx264",
+                                                 "-preset", "fast", "-crf", "14", "-color_primaries", "bt709", "-color_trc", "bt709",
+                                                 "-colorspace", "bt709", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(play)])
+                # tone mapping needs FFmpeg 8+; older builds still get a playable (if flatter) copy
+                if enc(fit + tone).returncode and (not tone or enc(fit).returncode): raise RuntimeError("ffmpeg couldn't convert it")
                 dest.unlink(missing_ok=True); meta = info(play)
             return self.json({"path": str(play), "url": url(play), "kind": "video", **meta})
         except Exception as e:
-            dest.unlink(missing_ok=True)
+            dest.unlink(missing_ok=True); dest.with_name(dest.stem + "_sdr.mp4").unlink(missing_ok=True)
             return self.json({"error": f"Couldn't read that file: {str(e)[:200]}"}, 400)
 
     def do_POST(self):

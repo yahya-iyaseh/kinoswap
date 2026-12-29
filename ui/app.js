@@ -54,7 +54,7 @@ async function refreshState() {
   try {
     S.state = await call("/api/state");
   } catch { setEngine("bad", "App server stopped"); return; }
-  const st = S.state;
+  const st = S.state; removerUI();
   setEngine(st.engine ? "ok" : "busy", st.engine ? "Engine ready" : "Starting engine…");
   $("#gate").classList.toggle("hidden", st.accepted);
   const needModels = st.missing.length > 0;
@@ -428,7 +428,8 @@ function args() {
     video: S.video.path, image: S.task === "remove" ? null : S.cut ? S.cut.path : S.ref.path, prompt: $("#prompt").value.trim(), points: S.points,
     start: S.start, frames: S.frames, res: S.res, model: $("#model").value, fast: S.fast, seed: +$("#seed").value || 0,
     grow: +$("#grow").value, feather: +$("#feather").value, strength: +$("#strength").value, steps: steps || null,
-    sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(), shape: S.shape || "outline",
+    sam: $("#samLarge").checked ? "large" : "base", cache: $("#cache").checked, negative: $("#negative").value.trim(),
+    shape: S.task === "remove" ? "outline" : S.shape || "outline",  // removal chooses its own mask
   };
 }
 async function go(a = args()) {
@@ -447,9 +448,7 @@ $("#removerLink").onclick = e => { e.preventDefault(); show("models"); };
 const PROMPT_TIP = $("#prompt").placeholder;
 segPick("taskSeg", "task", t => {
   S.task = t; const rm = t === "remove";
-  $("#removeNote").classList.toggle("hidden", !rm); $("#removerTip").hidden = !!S.state?.remover;
-  $("#shapeRow").classList.toggle("hidden", rm);  // removal picks its own mask shape
-  for (const id of ["speedSeg", "model"]) $("#" + id).closest(".row").classList.toggle("hidden", rm && !!S.state?.remover);  // the remover has fixed settings
+  removerUI();
   $("#imgDrop").classList.toggle("hidden", rm || !!S.ref); $("#ref").classList.toggle("hidden", rm || !S.ref);
   $("#objH").textContent = rm ? "Remove object" : "New object";
   $("#promptH").textContent = rm ? "What's behind it" : "Describe it";
@@ -459,6 +458,14 @@ segPick("taskSeg", "task", t => {
   $("#promptAi").classList.toggle("hidden", rm || !S.ai?.enabled);
   updateGo(); draw();
 });
+function removerUI() {  // also rerun on state refresh: installing Clean remove changes what Remove shows
+  const rm = S.task === "remove", rem = rm && !!S.state?.remover;
+  $("#removeNote").classList.toggle("hidden", !rm); $("#removerTip").hidden = !!S.state?.remover;
+  $("#shapeRow").classList.toggle("hidden", rm);  // removal picks its own mask shape
+  for (const id of ["speedSeg", "model"]) $("#" + id).closest(".row").classList.toggle("hidden", rem);  // the remover has fixed settings
+  if (rem !== !!S.est?.remover) estimate();
+  draw();
+}
 $("#cancelBtn").onclick = () => call("/api/cancel", {}).catch(() => { });
 function setRoute(p, frac) {
   const order = ["prep", "track", "gen", "fin"], i = order.indexOf(p);
