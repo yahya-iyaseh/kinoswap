@@ -363,6 +363,15 @@ def comfy_up():
     except Exception: return False
 
 
+def fast_mps_attention():
+    """True when the engine's torch is one measured to have fast, memory-light attention on Apple Silicon (2.16+)."""
+    # ponytail: threshold is the version tested; older torch may build the full attention matrix (GBs) - lower it once measured
+    for d in (ROOT / ".venv/lib").glob("python3*/site-packages/torch-*.dist-info"):
+        m = re.match(r"torch-(\d+)\.(\d+)", d.name)
+        if m: return (int(m[1]), int(m[2])) >= (2, 16)
+    return False
+
+
 def start_comfy(wait=120):
     """Start the engine in the background (log in logs/). Returns the process, or None if already up."""
     if comfy_up(): return None
@@ -371,7 +380,7 @@ def start_comfy(wait=120):
     proc = subprocess.Popen([str(ROOT / ".venv/bin/python"), "main.py", "--listen", "127.0.0.1", "--port", str(PORT)]
                             # ComfyUI's Mac default (sub-quadratic attention) was ~6x slower and needed ~6.5 GB more per call than
                             # PyTorch's own attention with torch 2.16 on Apple Silicon, same output (dev measurement, 832x480 clips)
-                            + (["--use-pytorch-cross-attention"] if sys.platform == "darwin" else []), cwd=ROOT,
+                            + (["--use-pytorch-cross-attention"] if sys.platform == "darwin" and fast_mps_attention() else []), cwd=ROOT,
                             stdout=log, stderr=log, env={**os.environ, "PYTORCH_ENABLE_MPS_FALLBACK": "1"}, start_new_session=True)
     for _ in range(wait):
         if comfy_up() or proc.poll() is not None: break
