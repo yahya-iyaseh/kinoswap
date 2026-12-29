@@ -86,15 +86,21 @@ def estimate(model, w, h, frames, fast, steps):
     """Seconds for a run: steps × per-step time scaled from the last measurement (or BASE) by tokens^1.3, plus overhead."""
     key = f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"
     ref = speed_table().get(key) or {"per": BASE[key], "tokens": 832 * 480 * 9}
+    per = ref["per"] * (w * h * min(latent(frames), latent(swap.WINDOW)) / ref["tokens"]) ** 1.3
+    return int(steps * per * windows(frames) + 25 + frames * 0.6)
+
+
+def windows(frames):
+    """Context windows the sampler runs per step (1 for clips up to swap.WINDOW frames)."""
     lat, win, ov = latent(frames), latent(swap.WINDOW), swap.OVERLAP // 4
-    windows = 1 if lat <= win else -(-(lat - ov) // (win - ov))
-    per = ref["per"] * (w * h * min(lat, win) / ref["tokens"]) ** 1.3
-    return int(steps * per * windows + 25 + frames * 0.6)
+    return 1 if lat <= win else -(-(lat - ov) // (win - ov))
 
 
 def record_speed(model, fast, w, h, frames, per):
+    """Remember seconds per step for one window, so long and short clips calibrate each other."""
     if per <= 0: return
-    t = speed_table(); t[f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"] = {"per": per, "tokens": w * h * latent(frames)}
+    t = speed_table(); t[f"{swap.size_class(model)}|{'fast' if fast else 'quality'}"] = {
+        "per": per / windows(frames), "tokens": w * h * min(latent(frames), latent(swap.WINDOW))}
     SPEED.write_text(json.dumps(t))
 
 
