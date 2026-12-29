@@ -32,37 +32,8 @@ class MaskToBoxes:
         return (out,)
 
 
-class Prefill:
-    """Fill the masked area of each frame with a rough guess of what's behind it (classic inpainting from the edges).
-    For removal: the model refines a plausible background instead of inventing something new to put in the gap."""
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {"required": {"images": ("IMAGE",), "mask": ("MASK",)}}
-
-    RETURN_TYPES = ("IMAGE",)
-    FUNCTION = "run"
-    CATEGORY = "videoswap"
-
-    def run(self, images, mask):
-        import cv2, numpy as np
-        if mask.dim() == 2: mask = mask[None]
-        out = images.clone()
-        for i in range(images.shape[0]):
-            m = (mask[min(i, len(mask) - 1)].cpu().numpy() > 0.5).astype(np.uint8)
-            if not m.any(): continue
-            img = (images[i].cpu().numpy() * 255).astype(np.uint8)
-            h, w = m.shape
-            s = 2 if max(h, w) > 600 else 1  # inpaint at half size: same look, 4x faster; the model redraws it anyway
-            small = cv2.inpaint(cv2.resize(img, (w // s, h // s)), cv2.resize(m, (w // s, h // s), interpolation=cv2.INTER_NEAREST), 5, cv2.INPAINT_TELEA)
-            fill = cv2.resize(small, (w, h))
-            img[m > 0] = fill[m > 0]
-            out[i] = torch.from_numpy(img.astype(np.float32) / 255)
-        return (out,)
-
-
-NODE_CLASS_MAPPINGS = {"VideoSwapMaskToBoxes": MaskToBoxes, "VideoSwapPrefill": Prefill}
-NODE_DISPLAY_NAME_MAPPINGS = {"VideoSwapMaskToBoxes": "Mask to boxes (Video Swap)", "VideoSwapPrefill": "Prefill hole (Video Swap)"}
+NODE_CLASS_MAPPINGS = {"VideoSwapMaskToBoxes": MaskToBoxes}
+NODE_DISPLAY_NAME_MAPPINGS = {"VideoSwapMaskToBoxes": "Mask to boxes (Video Swap)"}
 
 
 if __name__ == "__main__":  # self-check: a moving square becomes boxes; an empty frame stays empty
@@ -71,8 +42,4 @@ if __name__ == "__main__":  # self-check: a moving square becomes boxes; an empt
     assert o[2].sum() == 0, "empty frame stays empty"
     assert o[0, 1:7, 1:7].all() and o[0].sum() == 36, "frame 0 joins frame 1's box, padded"
     assert o[3, 9:13, 9:13].all() and o[3].sum() == 16
-    img = torch.zeros(2, 20, 20, 3); img[..., 0] = 0.8; img[:, 8:12, 8:12] = 0  # red frame, black hole
-    hole = torch.zeros(2, 20, 20); hole[:, 8:12, 8:12] = 1
-    f, = Prefill().run(img, hole)
-    assert abs(float(f[0, 10, 10, 0]) - 0.8) < 0.05 and float(f[0, 10, 10, 1]) < 0.05, "hole filled from its surroundings"
     print("ok")

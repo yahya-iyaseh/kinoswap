@@ -115,9 +115,6 @@ def build(video, image, prompt, points, frames=33, seed=42, start=0.0, grow=12, 
     if shape == "box" or not image:  # an outline-shaped hole makes the model paint an object of that shape back in
         wf["29"] = {"class_type": "VideoSwapMaskToBoxes", "inputs": {"mask": ["5", 0], "pad": 0, "smooth": 2}}
         wf["6"]["inputs"]["mask"] = ["29", 0]; wf["23"]["inputs"]["mask"] = ["29", 0]
-    if not image:  # remove: give the model a rough background to refine rather than an empty gap to fill with something
-        wf["30"] = {"class_type": "VideoSwapPrefill", "inputs": {"images": ["1", 0], "mask": ["6", 0]}}
-        wf["15"]["inputs"]["control_video"] = ["30", 0]
     wf["6"]["inputs"]["expand"] = int(grow)
     wf["23"]["inputs"].update(expand=int(grow) + 4, blur_radius=float(feather))
     wf["7"]["inputs"].update(width=w, height=h)
