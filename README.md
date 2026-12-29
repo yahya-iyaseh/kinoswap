@@ -103,7 +103,8 @@ shapes or fast motion. A 10-second clip is made in overlapping 5-second windows,
 The time shown before you press Swap learns from your Mac's own past runs.
 
 The Large (14B) model gives better results on complex objects but needs ~20 GB of free memory (close virtual machines
-and big apps first) and is several times slower. The **System** tab shows memory use and can free memory.
+and big apps first) and is much slower: about 22 minutes for a 2-second clip on the test Mac, most of it spent swapping
+memory to disk. The **System** tab shows memory use and can free memory.
 
 ## AI assistant (optional)
 
