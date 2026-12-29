@@ -355,7 +355,7 @@ async function takeRef(file) {
     S.ref = await upload(file); S.refPoints = []; S.refBox = null; S.refHist = []; S.cut = null; S.cutMask = null; S.isoReq++;
     $("#imgDrop").classList.add("hidden"); $("#ref").classList.remove("hidden");
     if (!refImgEl) { refImgEl = new Image(); refImgEl.alt = "Reference image"; refBox.prepend(refImgEl); }
-    refImgEl.src = S.ref.url; $("#isoImg").src = S.ref.url;
+    refImgEl.src = S.ref.url; isoImg.src = S.ref.url;
     if ($("#isolate").checked) isolate();
     drawRef(); updateGo();
     if (S.ai?.enabled && !$("#prompt").value.trim()) aiWrite(true);
@@ -389,7 +389,8 @@ $("#isolate").onchange = e => {
   else { S.isoReq++; S.cut = null; S.cutMask = null; refImgEl.src = S.ref.url; $("#isoOpen").classList.add("hidden"); $("#isolateHint").textContent = "Removes the background so only the object guides the swap."; drawRef(); }
 };
 
-const isoStage = $("#isoStage"), isoOv = $("#isoOv"), isoImg = $("#isoImg");
+const isoStage = $("#isoStage"), isoOv = $("#isoOv"), isoImg = new Image();  // gets its src with the first reference
+isoImg.alt = "Reference image"; isoStage.prepend(isoImg);
 function openIso() { $("#isoModal").classList.remove("hidden"); requestAnimationFrame(drawIso); }
 function isoRect() {  // where the contained image sits inside the stage (CSS px)
   const r = isoStage.getBoundingClientRect(), k = Math.min(r.width / S.ref.w, r.height / S.ref.h);
