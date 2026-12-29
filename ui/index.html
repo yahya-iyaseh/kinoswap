@@ -13,6 +13,8 @@
   <defs>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></symbol>
@@ -68,6 +70,7 @@
           <button data-show="result">Result</button>
           <button data-show="mask">Mask</button>
         </div>
+        <button class="icon-btn mute-btn" aria-pressed="false"><svg class="ic"><use href="#i-sound"/></svg></button>
         <span class="badge" id="markedBadge" hidden title="Saved with C2PA Content Credentials that label it as AI-generated"><svg class="ic"><use href="#i-check"/></svg>Marked as AI-generated</span>
         <span class="grow"></span>
         <button class="btn plain" id="checkBtn" hidden aria-label="Check with AI"><svg class="ic"><use href="#i-sparkle"/></svg><span class="lbl">Check with AI</span></button>
@@ -96,7 +99,7 @@
         </label>
 
         <div class="viewport hidden" id="viewport">
-          <video id="video" playsinline muted preload="auto"></video>
+          <video id="video" playsinline preload="auto"></video>
           <canvas id="overlay"></canvas>
           <div class="hint" id="stageHint">Tap the object you want to replace</div>
           <div class="busy hidden" id="selSpin"><span class="spin"></span><span id="selText">Selecting…</span></div>
@@ -113,6 +116,7 @@
 
       <div class="timeline hidden" id="timeline">
         <button class="icon-btn" id="playBtn" title="Play (Space)" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button>
+        <button class="icon-btn mute-btn" aria-pressed="false"><svg class="ic"><use href="#i-sound"/></svg></button>
         <div class="track" id="track" tabindex="0" role="slider" aria-label="Where the swap starts" aria-valuemin="0" title="Drag the clip (yellow) to move it, or use ← →. Drag the white playhead, click inside the clip, or use ⇧← ⇧→ to pick the frame to tap on">
           <div class="strip" id="strip"></div>
           <div class="seg-range" id="segRange"></div>

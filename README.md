@@ -62,7 +62,7 @@ On first start you'll be asked to accept responsibility for how you use the tool
    around it, or switch to **Remove** (or hold ⌥) and tap a part to take it out. **Automatic** starts over. Install the
    **Background remover** (BiRefNet, 0.44 GB) in **Models** for clean edges. **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
 5. Press **Swap**. You'll see each stage and the time left, and can cancel at any point.
-6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
+6. Drag the **before/after slider** (the speaker button or **M** mutes the sound), switch to **Mask** to see exactly what was replaced, try **Another take**
    (new seed), **Swap more** to replace a second thing in the result, or **Full video** to save the whole original video
    with your edit put back in place (original sound throughout).
 

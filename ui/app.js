@@ -355,8 +355,21 @@ video.addEventListener("pause", () => { $("#playBtn use").setAttribute("href", "
   requestAnimationFrame(tick);
 })();
 $("#playBtn").onclick = togglePlay;
+// Sound: one switch for the clip and the result (the before side of a compare is always silent). Remembered.
+S.muted = localStorage.getItem("kinoswap.muted") === "1";
+function applyMute() {
+  video.muted = S.muted; if (!S.tracking) $("#after").muted = S.muted;  // $(): runs before `after` is declared
+  $$(".mute-btn").forEach(b => {
+    b.setAttribute("aria-pressed", S.muted); b.title = S.muted ? "Unmute (M)" : "Mute (M)"; b.setAttribute("aria-label", b.title);
+    b.querySelector("use").setAttribute("href", S.muted ? "#i-mute" : "#i-sound");
+  });
+}
+function toggleMute() { S.muted = !S.muted; localStorage.setItem("kinoswap.muted", S.muted ? "1" : "0"); applyMute(); }
+$$(".mute-btn").forEach(b => b.onclick = toggleMute);
+applyMute();
 document.addEventListener("keydown", e => {
   if (e.target.matches("input, textarea, select")) return;
+  if (e.key === "m" && !e.metaKey && !e.ctrlKey && !e.altKey && $("#view-create").classList.contains("active")) toggleMute();
   if (e.code === "Space" && $("#view-create").classList.contains("active")) { e.preventDefault(); S.result ? toggleCompare() : togglePlay(); }
   if ((e.metaKey || e.ctrlKey) && e.key === "z" && S.points.length && !S.result) { e.preventDefault(); undo(); }
   if (!e.metaKey && !e.ctrlKey && !e.altKey && S.video && !S.result && $("#view-create").classList.contains("active")) {
@@ -607,7 +620,7 @@ function showResult(j) {
   $("#againBtn").hidden = !S.lastArgs;
   before.src = j.before_url || ""; after.src = j.result_url;
   setView(j.before_url ? "compare" : "result");
-  after.muted = false; after.play().catch(() => { after.muted = true; after.play(); }); if (j.before_url) before.play();
+  after.muted = S.muted; after.play().catch(() => { after.muted = true; after.play(); }); if (j.before_url) before.play();
 }
 function setView(v) {
   pressed("viewSeg", $(`#viewSeg [data-show=${v}]`));
