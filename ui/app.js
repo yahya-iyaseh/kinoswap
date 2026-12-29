@@ -113,7 +113,7 @@ async function setVideo(v) {
   await new Promise(r => { if (video.readyState >= 1) r(); else video.onloadedmetadata = r; });
   video.currentTime = 0;
   layoutOverlay(); drawTrack(); loadStrip(); await grabFrame();
-  updateGo(); estimate();
+  updateGo(); estimate(); renderTabs();
 }
 async function loadStrip() {
   try {
@@ -510,7 +510,7 @@ slider("strength", "strengthOut", v => v.toFixed(2));
 slider("size", "sizeOut", v => v < 1.01 ? "Same" : "+" + Math.round(v * 100 - 100) + "%");
 slider("steps", "stepsOut", v => v ? v : "Auto").addEventListener("change", estimate);
 $("#dice").onclick = () => $("#seed").value = Math.floor(Math.random() * 1e6);
-$("#prompt").addEventListener("input", updateGo);
+$("#prompt").addEventListener("input", () => { updateGo(); renderTabs(); });
 $("#samLarge").onchange = () => S.points.length && select();
 
 let estT;
@@ -537,8 +537,8 @@ function missing() {
 function updateGo() {
   const m = missing();
   $("#goBtn").disabled = !!m || S.running;
-  const e = S.est;
-  $("#est").textContent = m || (e ? `About ${fmtDur(e.seconds)} · ${e.remover ? "Clean remove" : e.fast ? "Fast" : "Best quality"} · result ${e.out[0]}×${e.out[1]}` : "");
+  const e = S.est, other = S.running && jobTab != null && jobTab !== P[cur]?.id;
+  $("#est").textContent = other ? "Another project is swapping. This one can start when it's done." : m || (e ? `About ${fmtDur(e.seconds)} · ${e.remover ? "Clean remove" : e.fast ? "Fast" : "Best quality"} · result ${e.out[0]}×${e.out[1]}` : "");
 }
 
 // ---------- run ----------
@@ -556,7 +556,7 @@ function args() {
 async function go(a = args()) {
   closeTrack();
   try {
-    S.lastArgs = a; await call("/api/run", a);
+    S.lastArgs = a; await call("/api/run", a); jobTab = P[cur].id;
     S.running = true; video.pause(); draw();
     $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); $("#verdict").classList.add("hidden");
     S.tracked = S.genSeen = false; setRoute("prep", 0); $("#progBar").style.width = "1%"; $("#progText").textContent = "Starting…"; $("#progTime").textContent = "";
@@ -618,7 +618,10 @@ async function poll() {
   }
   S.running = false; $("#progress").classList.add("hidden"); refreshState();
   if (j.state !== "done") $("#goBar").classList.remove("hidden");
-  if (j.state === "done") { S.video ? showResult(j) : openResult({ path: j.result, url: j.result_url, mask_url: j.mask_url, before: j.before, before_url: j.before_url, full: j.full }); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked && S.lastArgs) aiCheck(true);  /* not after a reload: the request is unknown */ }
+  const away = jobTab != null && jobTab !== P[cur].id && P.find(t => t.id === jobTab);  // finished in a tab not on screen
+  if (away) { $("#goBar").classList.remove("hidden"); away.done = true; renderTabs(); }
+  if (away && j.state === "done") { away.snap.result = j; toast(`Finished: ${tabName(away.snap)}. Open its tab to see it.`); notify("Swap finished"); }
+  else if (j.state === "done") { showResultHere(j); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked && S.lastArgs) aiCheck(true);  /* not after a reload: the request is unknown */ }
   else if (j.state === "error") toast(j.error, true, 8000);
   else if (j.note) toast(j.note);
   updateGo();
@@ -709,19 +712,40 @@ async function loadLibrary() {
   $$("#libGrid [data-act]").forEach(b => b.onclick = async e => {
     e.stopPropagation(); const path = b.closest(".tile").dataset.path;
     if (b.dataset.act === "reveal") return call("/api/reveal", { path });
-    if (b.dataset.act === "use") { const meta = await call("/api/probe", { path }); show("create"); return setVideo({ path, url: b.closest(".tile").querySelector(".thumb").dataset.url, ...meta }); }
+    if (b.dataset.act === "use") {  // a new project with this result as its video
+      const meta = await call("/api/probe", { path }); show("create");
+      return newTab({ ...structuredClone(BLANK), video: { path, url: b.closest(".tile").querySelector(".thumb").dataset.url, ...meta } });
+    }
     if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Move to Trash?"; setTimeout(() => loadLibrary(), 3500); return; }
     await call("/api/library/delete", { name: path.split("/").pop() }); toast("Moved to Trash"); loadLibrary();
   });
 }
-function openResult(it) {
+// A Library item opens in its own project tab, with the video, taps, reference and settings it was made with.
+async function openResult(it) {
   show("create");
-  S.lastArgs = null;
+  const open = P.find((t, i) => (i === cur ? S.result : t.snap.result)?.result === it.path);
+  if (open) return switchTo(open.id);
+  const s = structuredClone(BLANK), a = it.args;
+  s.result = { result: it.path, result_url: it.url, mask_url: it.mask_url, before: it.before, before_url: it.before_url, marked: true, full: it.full };
+  if (a) {
+    try { s.video = { path: a.video, url: it.video_url, ...(await call("/api/probe", { path: a.video })) }; } catch { }
+    const k = (key, v) => v != null && (s[key] = v);
+    k("points", a.points); k("start", a.start); k("frames", a.frames); k("res", a.res); k("fast", a.fast); k("lastArgs", a.points && a);
+    if (a.shape) s.shape = a.shape; s.mirror = !!a.mirror; s.task = a.points && !a.image ? "remove" : "replace";
+    s.at = a.points?.find(p => p[2])?.[3] ?? a.start ?? 0;
+    if (it.image) s.ref = { path: it.image, url: it.image_url };
+    Object.assign(s.ui, Object.fromEntries(Object.entries({ prompt: a.prompt, negative: a.negative, seed: a.seed, grow: a.grow, feather: a.feather,
+      strength: a.strength, steps: a.steps || (a.points ? 0 : null), size: a.size, model: a.model }).filter(([, v]) => v != null)));
+    if (a.sam) s.checks.samLarge = a.sam === "large"; if (a.cache != null) s.checks.cache = !!a.cache;
+  }
+  newTab(s);
+}
+function showResultHere(j) {
   if (!S.video) {  // no clip loaded: the stage takes its size from the result itself
-    video.src = it.url; video.muted = true;
+    video.src = j.result_url; video.muted = true;
     $("#videoDrop").classList.add("hidden"); $("#viewport").classList.remove("hidden");
   }
-  showResult({ result: it.path, result_url: it.url, mask_url: it.mask_url, before: it.before, before_url: it.before_url, marked: true, full: it.full });
+  showResult(j);
 }
 $("#openResults").onclick = () => call("/api/open_folder", { which: "results" });
 
@@ -923,10 +947,133 @@ async function aiCheck(auto) {
   });
 }
 
+// ---------- projects (tabs) ----------
+// Each tab is a project: its video, taps, reference, settings and result. The page shows one at a time: switching saves
+// the shown one into its tab and loads the other. Tabs are kept across restarts.
+const KEEP = ["video", "points", "start", "at", "frames", "res", "fast", "shape", "mirror", "task", "ref", "refPoints", "refBox", "cut", "result", "lastArgs"];
+const FIELDS = ["prompt", "negative", "seed", "grow", "feather", "strength", "steps", "size", "model"], CHECKS = ["isolate", "samLarge", "cache"];
+let P = [], cur = 0, BLANK = null, jobTab = null, tabSeq = 1, switching = false;
+function snapshot() {
+  const s = Object.fromEntries(KEEP.map(k => [k, structuredClone(S[k] ?? null)]));
+  s.ui = Object.fromEntries(FIELDS.map(id => [id, $("#" + id).value]));
+  s.checks = Object.fromEntries(CHECKS.map(id => [id, $("#" + id).checked]));
+  s.promptFor = { ...promptFor };
+  return s;
+}
+const tabName = s => s.ui.prompt.trim() || (s.task === "remove" && s.video ? "Remove an object" : s.video ? "Untitled" : s.result ? "Result" : "New project");
+async function restore(s) {
+  closeTrack(); video.pause(); S.video = null; S.result = null;  // nothing below may act on the old video
+  $(`#taskSeg [data-task="${s.task || "replace"}"]`).click();
+  Object.assign(promptFor, s.promptFor);
+  S.frames = s.frames; S.fast = s.fast; S.res = s.res; S.shape = s.shape || "box";
+  pressed("lenSeg", $(`#lenSeg button[data-f="${S.frames}"]`)); pressed("speedSeg", $(`#speedSeg button[data-fast="${S.fast ? 1 : 0}"]`));
+  pressed("resSeg", $(`#resSeg button[data-res="${S.res}"]`)); pressed("shapeSeg", $(`#shapeSeg button[data-shape="${S.shape}"]`));
+  for (const id of FIELDS) {
+    const el = $("#" + id), v = s.ui[id];
+    if (v == null || (el.tagName === "SELECT" && ![...el.options].some(o => o.value === v))) continue;  // models still loading
+    el.value = v; el.dispatchEvent(new Event("input"));
+  }
+  for (const id of CHECKS) $("#" + id).checked = !!s.checks[id];
+  // reference
+  S.ref = s.ref; S.refPoints = s.refPoints || []; S.refBox = s.refBox; S.refHist = []; S.cut = s.cut; S.cutMask = null; S.isoReq++;
+  S.mirror = !!s.mirror; $("#refFlip").setAttribute("aria-pressed", S.mirror); refBox.classList.toggle("flip", S.mirror);
+  if (S.ref) {
+    if (!refImgEl) { refImgEl = new Image(); refImgEl.alt = "Reference image"; refBox.prepend(refImgEl); }
+    refImgEl.src = S.cut ? S.cut.url : S.ref.url; isoImg.src = S.ref.url;
+    const cut = S.cut;
+    if (cut?.mask_url) { const m = new Image(); m.src = cut.mask_url; m.decode().then(() => { if (S.cut === cut) S.cutMask = m; }).catch(() => { }); }
+  }
+  $("#isoOpen").classList.toggle("hidden", !S.cut);
+  $("#isolateHint").textContent = S.cut ? "Isolated. Not right? Fix the selection." : "Removes the background so only the object guides the swap.";
+  const rm = S.task === "remove";
+  $("#imgDrop").classList.toggle("hidden", rm || !!S.ref); $("#ref").classList.toggle("hidden", rm || !S.ref);
+  removerUI();
+  // video and taps
+  S.lastArgs = s.lastArgs;
+  if (s.video) {
+    try {
+      await setVideo(s.video);
+      S.points = structuredClone(s.points || []); S.start = s.start || 0; S.at = s.at ?? S.start;
+      fitWindow(); video.currentTime = S.at; drawTrack(); await grabFrame();
+    } catch { toast("This project's video is no longer on this Mac.", true); S.video = null; }
+  }
+  if (!S.video) {
+    S.points = []; S.start = S.at = 0; S.frame = null; S.mask = null;
+    video.removeAttribute("src"); video.load(); $("#viewport").classList.add("hidden"); $("#timeline").classList.add("hidden");
+    $("#replaceVideo").hidden = true; $("#clipMeta").textContent = ""; $("#videoDrop").classList.toggle("hidden", !!s.result);
+    editMode();
+  }
+  if (s.result) showResultHere(s.result);
+  const mine = S.running && jobTab === P[cur].id;
+  $("#progress").classList.toggle("hidden", !mine); $("#goBar").classList.toggle("hidden", mine || !!s.result);
+  updateGo(); estimate(); draw();
+}
+function renderTabs() {
+  if (!BLANK) return;
+  const bar = $("#projTabs"), plus = $("#newProj");
+  bar.querySelectorAll(".ptab").forEach(t => t.remove());
+  P.forEach((t, i) => {
+    const s = i === cur && !switching ? snapshot() : t.snap, name = tabName(s), b = document.createElement("div");
+    b.className = "ptab"; b.setAttribute("role", "tab"); b.tabIndex = 0; b.setAttribute("aria-selected", i === cur); b.title = name;
+    b.innerHTML = `${S.running && jobTab === t.id ? '<span class="run" title="Swapping"></span>' : t.done ? '<span class="run" title="Finished"></span>' : ""}<span class="nm"></span>` +
+      `<span class="x" role="button" aria-label="Close ${esc(name)}" title="Close"><svg class="ic"><use href="#i-clear"/></svg></span>`;
+    $(".nm", b).textContent = name;
+    b.onclick = e => e.target.closest(".x") ? closeTab(t.id) : switchTo(t.id);
+    b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); switchTo(t.id); } };
+    bar.insertBefore(b, plus);
+  });
+}
+async function switchTo(id) {
+  const i = P.findIndex(t => t.id === id);
+  if (i < 0 || switching) return;
+  show("create");
+  if (i === cur) return;
+  P[cur].snap = snapshot(); cur = i; P[cur].done = false; switching = true;
+  try { renderTabs(); await restore(P[cur].snap); }
+  finally { switching = false; renderTabs(); saveTabs(); }
+}
+function newTab(s = structuredClone(BLANK)) {
+  P.splice(cur + 1, 0, { id: tabSeq++, snap: s });
+  return switchTo(tabSeq - 1);
+}
+async function closeTab(id) {
+  const i = P.findIndex(t => t.id === id);
+  if (i < 0 || switching) return;
+  if (i !== cur) { P.splice(i, 1); if (i < cur) cur--; renderTabs(); return saveTabs(); }
+  if (P.length === 1) P.push({ id: tabSeq++, snap: structuredClone(BLANK) });  // the last tab closes into a new, empty one
+  P.splice(i, 1); cur = Math.min(i, P.length - 1); switching = true;
+  try { renderTabs(); await restore(P[cur].snap); } finally { switching = false; renderTabs(); saveTabs(); }
+}
+function saveTabs() {
+  if (!BLANK || switching) return;
+  P[cur].snap = snapshot();
+  localStorage.setItem("kinoswap.projects", JSON.stringify({ tabs: P.map(({ id, snap }) => ({ id, snap })), cur }));
+}
+setInterval(saveTabs, 3000);  // ponytail: periodic save, the window can be closed at any moment
+addEventListener("pagehide", saveTabs);
+$("#newProj").onclick = () => newTab();
+$("#libNew").onclick = () => newTab();
+addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+  if (e.key === "t") { e.preventDefault(); newTab(); }
+});
+async function initTabs() {
+  BLANK = snapshot();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("kinoswap.projects")); } catch { }
+  if (saved?.tabs?.length) {
+    P = saved.tabs; cur = Math.min(saved.cur || 0, P.length - 1); tabSeq = Math.max(...P.map(t => t.id)) + 1;
+    switching = true; renderTabs();
+    try { await restore(P[cur].snap); } finally { switching = false; }
+  } else P = [{ id: tabSeq++, snap: BLANK }];
+  renderTabs();
+}
+
 // ---------- start ----------
 refreshState().then(() => { if (S.state && S.state.missing.length) $("#setupSize").textContent = "about 10 GB"; });
-call("/api/job").then(j => {  // a swap still running from before the window was closed or reloaded: show its progress
+const tabsReady = initTabs();
+call("/api/job").then(async j => {  // a swap still running from before the window was closed or reloaded: show its progress
   if (j.state !== "running") return;
-  S.running = true; $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); poll();
+  await tabsReady; jobTab = P[cur].id; S.running = true; $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); poll();
 }).catch(() => { });
 try { if (Notification.permission === "default") setTimeout(() => Notification.requestPermission().catch(() => { }), 4000); } catch { }

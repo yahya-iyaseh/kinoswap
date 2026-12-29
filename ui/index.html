@@ -50,6 +50,9 @@
 <main>
   <!-- CREATE -->
   <section class="view active" id="view-create">
+    <div class="projtabs" id="projTabs" role="tablist" aria-label="Open projects">
+      <button class="icon-btn" id="newProj" title="New project (⌘T)" aria-label="New project"><svg class="ic"><use href="#i-plus"/></svg></button>
+    </div>
     <div class="stage-col">
       <div class="tools" id="editTools">
         <div class="seg" id="modeSeg" role="group" aria-label="Tap mode">
@@ -230,7 +233,7 @@
   <!-- LIBRARY -->
   <section class="view" id="view-library">
     <div class="page">
-      <div class="page-h"><h1>Library</h1><span class="grow"></span><button class="btn plain" id="openResults"><svg class="ic"><use href="#i-folder"/></svg>Open folder</button></div>
+      <div class="page-h"><h1>Library</h1><span class="grow"></span><button class="btn accent" id="libNew"><svg class="ic"><use href="#i-plus"/></svg>New project</button><button class="btn plain" id="openResults"><svg class="ic"><use href="#i-folder"/></svg>Open folder</button></div>
       <div class="grid" id="libGrid"></div>
       <div class="empty hidden" id="libEmpty"><svg class="big-ic"><use href="#i-film"/></svg><p>Your swaps will appear here.</p></div>
     </div>
