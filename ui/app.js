@@ -227,7 +227,8 @@ function playSweep() {
   requestAnimationFrame(step);
 }
 overlay.addEventListener("pointerdown", e => {
-  if (!S.frame || S.running) return;
+  if (!S.frame) return;
+  if (S.running) return toast("The AI engine is busy with another project's swap. You can select here once it finishes.");
   if (!video.paused) return togglePlay();  // first tap while playing stops on this frame; tap again to select
   closeTrack();
   const r = overlay.getBoundingClientRect();
@@ -245,6 +246,7 @@ async function select() {
     : `Tap the object you want to ${S.task === "remove" ? "remove" : "replace"} · not in view? Play, or drag the white playhead, to find it`;
   drawTrack();
   if (!pts.some(p => p[2])) { S.mask = null; draw(); updateGo(); return; }
+  if (S.running && jobTab === P[cur]?.id) { draw(); updateGo(); return; }  // this project is generating: no new selection now
   const id = ++S.maskReq;
   $("#selText").textContent = S.running ? "Selecting after the current swap…" : "Selecting…";
   $("#selSpin").classList.remove("hidden");
@@ -369,6 +371,7 @@ $$(".mute-btn").forEach(b => b.onclick = toggleMute);
 applyMute();
 document.addEventListener("keydown", e => {
   if (e.target.matches("input, textarea, select")) return;
+  if (genOn && e.key !== "m") return;  // generating: this project can't be edited
   if (e.key === "m" && !e.metaKey && !e.ctrlKey && !e.altKey && $("#view-create").classList.contains("active")) toggleMute();
   if (e.code === "Space" && $("#view-create").classList.contains("active")) { e.preventDefault(); S.result ? toggleCompare() : togglePlay(); }
   if ((e.metaKey || e.ctrlKey) && e.key === "z" && S.points.length && !S.result) { e.preventDefault(); undo(); }
@@ -557,7 +560,7 @@ async function go(a = args()) {
   closeTrack();
   try {
     S.lastArgs = a; await call("/api/run", a); jobTab = P[cur].id;
-    S.running = true; video.pause(); draw();
+    S.running = true; video.pause(); draw(); lockUI();
     $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); $("#verdict").classList.add("hidden");
     S.tracked = S.genSeen = false; setRoute("prep", 0); $("#progBar").style.width = "1%"; $("#progText").textContent = "Starting…"; $("#progTime").textContent = "";
     poll();
@@ -613,14 +616,18 @@ async function poll() {
     setRoute(phase, frac); $("#progText").textContent = text;
     const left = L.phase === "Generating" && L.left != null ? L.left + 15 : Math.max(0, est - el);
     $("#progTime").textContent = `${clock(el)}${left ? " · ~" + fmtDur(left) + " left" : ""}`;
+    $("#genText").textContent = text + (left ? ` · about ${fmtDur(left)} left` : "");
+    if (!genOn) lockUI();
     setEngine("busy", "Swapping…");
     setTimeout(poll, 1000); return;
   }
-  S.running = false; $("#progress").classList.add("hidden"); refreshState();
+  S.running = false; lockUI(); $("#progress").classList.add("hidden"); refreshState();
   if (j.state !== "done") $("#goBar").classList.remove("hidden");
   const away = jobTab != null && jobTab !== P[cur].id && P.find(t => t.id === jobTab);  // finished in a tab not on screen
-  if (away) { $("#goBar").classList.remove("hidden"); away.done = true; renderTabs(); }
-  if (away && j.state === "done") { away.snap.result = j; toast(`Finished: ${tabName(away.snap)}. Open its tab to see it.`); notify("Swap finished"); }
+  const gone = jobTab != null && !P.some(t => t.id === jobTab);  // its tab was closed
+  if (away || gone) { $("#goBar").classList.toggle("hidden", !!S.result); if (away) away.done = true; renderTabs(); }
+  if (gone && j.state === "done") { toast("A swap finished. It's in the Library."); notify("Swap finished"); }
+  else if (away && j.state === "done") { away.snap.result = j; toast(`Finished: ${tabName(away.snap)}. Open its tab to see it.`); notify("Swap finished"); }
   else if (j.state === "done") { showResultHere(j); notify("Swap finished"); if (S.ai?.enabled && $("#autoCheck").checked && S.lastArgs) aiCheck(true);  /* not after a reload: the request is unknown */ }
   else if (j.state === "error") toast(j.error, true, 8000);
   else if (j.note) toast(j.note);
@@ -947,6 +954,21 @@ async function aiCheck(auto) {
   });
 }
 
+// While a project is generating, its editing is locked (tools, timeline, settings) and the stage shows the selected
+// object shimmering with the progress. Other projects stay editable; the tabs, the Cancel button and the Library work.
+let genOn = false;
+function lockUI() {
+  const on = S.running && jobTab != null && jobTab === P[cur]?.id && !S.result;
+  genOn = on;
+  $("#view-create").classList.toggle("generating", on);
+  for (const el of [$("#editTools"), $("#timeline"), $(".inspector .scroll")]) el.inert = on;
+  $("#genFx").classList.toggle("hidden", !on); $("#stageHint").classList.toggle("hidden", on || !!S.result);
+  if (!on) return;
+  video.pause(); $("#selSpin").classList.add("hidden");
+  const sh = $("#genShine"), m = S.mask && maskCanvas.width ? `url(${maskCanvas.toDataURL()})` : "";
+  sh.style.webkitMaskImage = sh.style.maskImage = m; sh.classList.toggle("whole", !m);  // no selection on this frame: the whole frame
+}
+
 // ---------- projects (tabs) ----------
 // Each tab is a project: its video, taps, reference, settings and result. The page shows one at a time: switching saves
 // the shown one into its tab and loads the other. Tabs are kept across restarts.
@@ -1006,7 +1028,7 @@ async function restore(s) {
   if (s.result) showResultHere(s.result);
   const mine = S.running && jobTab === P[cur].id;
   $("#progress").classList.toggle("hidden", !mine); $("#goBar").classList.toggle("hidden", mine || !!s.result);
-  updateGo(); estimate(); draw();
+  updateGo(); estimate(); draw(); lockUI();
 }
 function renderTabs() {
   if (!BLANK) return;
@@ -1074,6 +1096,6 @@ refreshState().then(() => { if (S.state && S.state.missing.length) $("#setupSize
 const tabsReady = initTabs();
 call("/api/job").then(async j => {  // a swap still running from before the window was closed or reloaded: show its progress
   if (j.state !== "running") return;
-  await tabsReady; jobTab = P[cur].id; S.running = true; $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); poll();
+  await tabsReady; jobTab = P[cur].id; S.running = true; lockUI(); $("#goBar").classList.add("hidden"); $("#progress").classList.remove("hidden"); poll();
 }).catch(() => { });
 try { if (Notification.permission === "default") setTimeout(() => Notification.requestPermission().catch(() => { }), 4000); } catch { }
