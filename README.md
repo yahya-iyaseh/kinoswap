@@ -42,7 +42,8 @@ On first start you'll be asked to accept responsibility for how you use the tool
 - `./build_app.sh` (macOS) adds a **Video Swap** app to `/Applications` with its own Dock icon. It's built on your
   Mac, so it needs no signing and Gatekeeper doesn't block it.
 - Already use ComfyUI? `COMFYUI_DIR=/path/to/ComfyUI ./install.sh` reuses it without modifying it
-  (you'll need the four custom nodes it lists). Video Swap runs its engine on port 8189, so it never touches a
+  (you'll need the five custom node packs it lists, plus a link to this app's own nodes; the installer prints both, and
+  Video Swap is fastest on Apple Silicon with torch 2.16 or newer). Video Swap runs its engine on port 8189, so it never touches a
   ComfyUI you have open on 8188.
 - **Update:** `git pull && ./install.sh`. **Uninstall:** delete the folder.
 
