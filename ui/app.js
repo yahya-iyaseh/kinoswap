@@ -58,8 +58,9 @@ async function refreshState() {
   setEngine(st.engine ? "ok" : "busy", st.engine ? "Engine ready" : "Starting engine…");
   $("#gate").classList.toggle("hidden", st.accepted);
   const needModels = st.missing.length > 0;
-  $("#setupCard").classList.toggle("hidden", !needModels || !!S.video);
-  $("#videoDrop").classList.toggle("hidden", needModels || !!S.video);
+  const busyStage = !!S.video || !!S.result;  // a result opened from the Library also fills the stage
+  $("#setupCard").classList.toggle("hidden", !needModels || busyStage);
+  $("#videoDrop").classList.toggle("hidden", needModels || busyStage);
   fillModels(st.models);
   $("#samLarge").disabled = !st.sam_large;
   $("#samLarge").closest(".switch").title = st.sam_large ? "" : "Install “Object selector · precise” in Models";
@@ -498,7 +499,7 @@ function showResult(j) {
   closeTrack(); S.result = j; $("#goBar").classList.add("hidden"); video.pause(); draw();
   $("#editTools").classList.add("hidden"); $("#resultTools").classList.remove("hidden"); $("#timeline").classList.add("hidden");
   $("#compare").classList.remove("hidden"); $("#stageHint").classList.add("hidden");
-  $("#markedBadge").hidden = !j.marked;
+  $("#markedBadge").hidden = !j.marked; $("#fullBtn").hidden = !j.full;
   $("#againBtn").hidden = !S.lastArgs;
   before.src = j.before_url || ""; after.src = j.result_url;
   setView(j.before_url ? "compare" : "result");
@@ -535,9 +536,14 @@ function editMode() {
   $("#editTools").classList.remove("hidden"); $("#resultTools").classList.add("hidden"); $("#timeline").classList.toggle("hidden", !S.video);
   $("#compare").classList.add("hidden"); $("#stageHint").classList.remove("hidden"); $("#verdict").classList.add("hidden");
   if (!S.running) $("#goBar").classList.remove("hidden");
+  if (!S.video) { video.removeAttribute("src"); video.load(); $("#viewport").classList.add("hidden"); refreshState(); }  // opened from the Library with no clip loaded
   draw(); updateGo();
 }
 $("#editBtn").onclick = editMode;
+$("#fullBtn").onclick = () => busy($("#fullBtn"), async () => {
+  const r = await call("/api/full", { path: S.result.result });
+  toast("Saved the whole video with your edit in place."); call("/api/reveal", { path: r.path });
+});
 $("#revealBtn").onclick = () => call("/api/reveal", { path: S.result.result }).catch(e => toast(e.message, true));
 $("#againBtn").onclick = () => { const s = Math.floor(Math.random() * 1e6); $("#seed").value = s; go({ ...S.lastArgs, seed: s }); };
 $("#reuseBtn").onclick = async () => {
@@ -576,8 +582,11 @@ async function loadLibrary() {
 function openResult(it) {
   show("create");
   S.lastArgs = null;
-  if (!S.video) { $("#videoDrop").classList.add("hidden"); $("#viewport").classList.remove("hidden"); }
-  showResult({ result: it.path, result_url: it.url, mask_url: it.mask_url, before: it.before, before_url: it.before_url, marked: true });
+  if (!S.video) {  // no clip loaded: the stage takes its size from the result itself
+    video.src = it.url; video.muted = true;
+    $("#videoDrop").classList.add("hidden"); $("#viewport").classList.remove("hidden");
+  }
+  showResult({ result: it.path, result_url: it.url, mask_url: it.mask_url, before: it.before, before_url: it.before_url, marked: true, full: it.full });
 }
 $("#openResults").onclick = () => call("/api/open_folder", { which: "results" });
 

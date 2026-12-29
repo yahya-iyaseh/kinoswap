@@ -153,7 +153,8 @@ def model_list():
 
 
 def results():
-    files = sorted(OUT.glob("result_*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True) if OUT.exists() else []
+    files = sorted((f for f in OUT.glob("result_*.mp4") if not f.stem.endswith("_full")),  # full videos belong to their result
+                   key=lambda p: p.stat().st_mtime, reverse=True) if OUT.exists() else []
     rows = []
     for f in files[:200]:
         thumb = TMP / f"thumb_{f.stem}.jpg"
@@ -169,8 +170,22 @@ def results():
         rows.append({"name": f.name, "url": url(f), "path": str(f), "thumb": url(thumb) if thumb.exists() else None,
                      "time": f.stat().st_mtime, "size": f.stat().st_size, "prompt": m.get("prompt") or ("Object removed" if m.get("task") == "remove" else None), "duration": m.get("duration"),
                      "mask_url": url(m["mask"]) if ok("mask") else None, "before": m["before"] if ok("before") else None,
-                     "before_url": url(m["before"]) if ok("before") else None, "image": m["image"] if ok("image") else None})
+                     "before_url": url(m["before"]) if ok("before") else None, "image": m["image"] if ok("image") else None, "full": can_splice(m)})
     return rows
+
+
+def can_splice(meta):
+    """A result can be put back into its whole video when that video is still here and longer than the result."""
+    v = meta.get("video")
+    try: return bool(v and pathlib.Path(v).exists() and swap.probe(v)["duration"] > (meta.get("duration") or 0) + 0.3)
+    except Exception: return False
+
+
+def full_video(result):
+    meta = json.loads(pathlib.Path(result).with_suffix(".json").read_text())
+    out = pathlib.Path(result).with_name(pathlib.Path(result).stem + "_full.mp4")
+    if not out.exists(): swap.splice(meta["video"], meta["start"], result, out)
+    return out
 
 
 def trash(path):
@@ -213,9 +228,10 @@ def run_job(a):
             job.update(before=str(before), before_url=url(before))
         except Exception: pass
         meta = {"prompt": a["prompt"], "duration": swap.probe(out["result"])["duration"], "mask": out.get("mask_check"),
-                "before": job.get("before"), "image": a["image"], "task": "remove" if not a["image"] else "replace"}
+                "before": job.get("before"), "image": a["image"], "task": "remove" if not a["image"] else "replace",
+                "video": a["video"], "start": a["start"]}
         pathlib.Path(out["result"]).with_suffix(".json").write_text(json.dumps(meta))
-        job.update(state="done", result=out.get("result"), result_url=url(out["result"]),
+        job.update(state="done", result=out.get("result"), result_url=url(out["result"]), full=can_splice(meta),
                    mask_url=url(out["mask_check"]) if out.get("mask_check") else None, marked=swap.is_marked(out["result"]))
     except Exception as e:
         msg = str(e)
@@ -426,6 +442,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/run": start_job(a); return self.json({"ok": True})
             if u.path == "/api/cancel": cancel_job(); return self.json({"ok": True})
             if u.path == "/api/reset": job.clear(); job["state"] = "idle"; return self.json({"ok": True})
+            if u.path == "/api/full":
+                f = full_video(mine(a["path"])); return self.json({"path": str(f), "url": url(f)})
             if u.path == "/api/reveal":
                 p = a["path"]
                 if not allowed(p): raise RuntimeError("Not allowed")
@@ -439,6 +457,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/library/delete":
                 p = OUT / pathlib.Path(a["name"]).name
                 trash(p)
+                if (full := p.with_name(p.stem + "_full.mp4")).exists(): trash(full)
                 p.with_suffix(".json").unlink(missing_ok=True)
                 return self.json({"ok": True})
             if u.path == "/api/models/download":

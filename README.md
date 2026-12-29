@@ -55,7 +55,8 @@ On first start you'll be asked to accept responsibility for how you use the tool
    different part). **Describe it** in a sentence: what it is, how it looks, how it sits in the scene.
 5. Press **Swap**. You'll see each stage and the time left, and can cancel at any point.
 6. Drag the **before/after slider**, switch to **Mask** to see exactly what was replaced, try **Another take**
-   (new seed), or **Swap more** to replace a second thing in the result.
+   (new seed), **Swap more** to replace a second thing in the result, or **Full video** to save the whole original video
+   with your edit put back in place (original sound throughout).
 
 **Remove instead of replace:** switch **Replace → Remove** above the reference image. No reference is needed; the selected
 object is taken out and the background filled in. **Tap the object's shadow too**: a shadow left behind makes the model

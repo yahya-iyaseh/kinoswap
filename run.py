@@ -200,6 +200,26 @@ def composite(video, start, gen, mask, out):
     return out
 
 
+def splice(video, start, result, out):
+    """The whole original video with the edited segment put back in place: same size and frame rate as the result,
+    the original sound throughout (the result's sound is that same stretch of it)."""
+    p, r = probe(video), probe(result)
+    end = start + r["duration"]
+    norm = f"fps={r['fps']:.3f},scale={r['w']}:{r['h']}:force_original_aspect_ratio=increase:flags=lanczos,crop={r['w']}:{r['h']},setsar=1,format=yuv420p"
+    parts, graph = [], [f"[1:v]{norm},setpts=PTS-STARTPTS[mid]"]
+    if start > 0.05: graph.append(f"[0:v]trim=end={start:.4f},setpts=PTS-STARTPTS,{norm}[pre]"); parts.append("[pre]")
+    parts.append("[mid]")
+    if p["duration"] - end > 0.05: graph.append(f"[0:v]trim=start={end:.4f},setpts=PTS-STARTPTS,{norm}[post]"); parts.append("[post]")
+    graph.append(f"{''.join(parts)}concat=n={len(parts)}:v=1:a=0[v]")
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-i", str(result), "-filter_complex", ";".join(graph), "-map", "[v]",
+           "-map", "0:a?", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-shortest",
+           "-movflags", "+faststart", str(out)]
+    r2 = subprocess.run(cmd, capture_output=True, text=True)
+    if r2.returncode: raise RuntimeError("Couldn't build the full video: " + r2.stderr.strip()[-300:])
+    mark(out)
+    return out
+
+
 def finish(video, start, outputs):
     """Turn an engine run into the saved result: composite, mark as AI-generated, tidy temporary files."""
     d = ROOT / "output" / "swap"
