@@ -16,6 +16,10 @@ You tap the thing you want to replace, the AI selects it (like "lift subject" on
 through the clip, and [Wan 2.1 VACE](https://github.com/ali-vilab/VACE) paints your reference object into
 its place, following the original motion. Everything runs locally; nothing is uploaded unless you connect an online AI assistant.
 
+![Left: the original clip of a mug on a table. Right: Kinoswap's result, the mug replaced by a succulent in a terracotta pot](docs/demo.gif)
+
+*Left: the original clip. Right: the swapped clip, made on a MacBook.*
+
 ![Before and after: a mug on a table replaced by a succulent in a terracotta pot](docs/compare.jpg)
 
 It is a focused interface on top of [ComfyUI](https://github.com/Comfy-Org/ComfyUI), which runs as a hidden engine,
@@ -258,3 +262,6 @@ Kinoswap is an independent project, not affiliated with or endorsed by Comfy Org
 Kinoswap grows through shared improvements. If you fix or improve something, please send it back as a pull request,
 even a small one. Most wanted: Linux and Windows testing, speed measurements on other Macs, and new models for the
 catalog (add the Hugging Face revision, sha256 and licence in `models.py`). Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+Questions and results go in [Discussions](https://github.com/yahya-iyaseh/kinoswap/discussions); security problems
+are reported privately (see [SECURITY.md](SECURITY.md)). The name and logo have their own short policy: [TRADEMARKS.md](TRADEMARKS.md).

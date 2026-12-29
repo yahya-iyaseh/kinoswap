@@ -15,9 +15,15 @@ so please send yours back, however small.
 1. Fork the repository and make a branch.
 2. Keep the change focused: one fix or feature per pull request.
 3. Test it on your machine: run `./kinoswap`, do a short swap and say in the pull request what you tested and on which computer.
-4. Open a pull request that says what it changes and why. Screenshots help for anything visible.
+4. Sign off every commit with `git commit -s`. This adds a `Signed-off-by:` line, which means you agree to the
+   [Developer Certificate of Origin](https://developercertificate.org): you wrote the change, or have the right to
+   submit it, under the project's licence. A check on each pull request looks for it.
+5. Open a pull request that says what it changes and why. Screenshots help for anything visible.
 
 By opening a pull request you agree that your contribution is published under AGPL-3.0, the project's licence.
+
+Questions and ideas are welcome in [Discussions](https://github.com/yahya-iyaseh/kinoswap/discussions).
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Good first contributions
 

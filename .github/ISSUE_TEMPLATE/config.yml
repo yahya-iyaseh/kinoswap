@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and show your results
+    url: "https://github.com/yahya-iyaseh/kinoswap/discussions"
+    about: Ask for help or share what you made
+  - name: Security problem
+    url: "https://github.com/yahya-iyaseh/kinoswap/security/advisories/new"
+    about: "Report privately; please don't open a public issue"

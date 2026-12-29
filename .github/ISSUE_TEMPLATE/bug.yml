@@ -1,0 +1,25 @@
+name: Bug report
+description: Something broke or gave a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: "What you did, what you expected and what you got. Screenshots help."
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Your computer
+      placeholder: "MacBook Pro M3, 18 GB, macOS 26.2"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Model and settings
+      placeholder: "Wan 2.1 VACE 1.3B, Draft, 49 frames"
+  - type: textarea
+    attributes:
+      label: Log
+      description: "The last 30 lines of logs/comfyui.log"
+      render: text

@@ -1,0 +1,15 @@
+name: DCO
+on: pull_request
+jobs:
+  signoff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Every commit has Signed-off-by
+        run: |
+          bad=0
+          for c in $(git rev-list --no-merges ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}); do
+            git log -1 --format=%B "$c" | grep -q '^Signed-off-by: ' || { echo "::error::Commit $c has no Signed-off-by line"; bad=1; }
+          done
+          [ $bad = 0 ] || { echo "Fix: git rebase --signoff ${{ github.event.pull_request.base.sha }} && git push --force"; exit 1; }
